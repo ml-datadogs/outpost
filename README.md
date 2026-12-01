@@ -318,3 +318,17 @@ successful reading and its timestamp. Missing renewal data leaves an open alert 
 For an independent first local check, run
 `uv run outpost accounts check --initialize --state-file state/pilot-private/accounts.enc.yaml`.
 Use the same path with `accounts report --state-file` to inspect that local history.
+
+### Telegram balance alerts
+
+In `sops edit state/billing-tokens.enc.yaml`, set `TELEGRAM_BOT_TOKEN` to the
+BotFather token and `TELEGRAM_CHAT_ID` to the destination chat ID. Start a private
+chat with the bot, or add it to the destination group with permission to post.
+Commit and push the encrypted file. The hourly **fleet-balances** workflow sends
+pending low-balance and recovery events, including the existing alert history.
+To deliver immediately, run `gh workflow run accounts.yml --ref main`.
+
+Each acknowledged message gets a receipt in the encrypted balance history.
+A failed send leaves that event pending for the next run. If Telegram accepts a
+message and the receipt is lost before it can be persisted, a retry can deliver
+the message again.

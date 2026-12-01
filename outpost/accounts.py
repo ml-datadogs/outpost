@@ -17,7 +17,7 @@ import typer
 import yaml
 
 from . import account_providers as providers
-from . import crypto, store
+from . import crypto, store, telegram
 from .config import REPO_ROOT
 from .models import Inventory
 
@@ -86,6 +86,13 @@ def load_state(path: Path) -> dict:
     return state
 
 
+def save_state(path: Path, state: dict) -> None:
+    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        encrypted = Path(temp) / path.name
+        crypto.encrypt_to(encrypted, store._dump_yaml(state))
+        os.replace(encrypted, path)
+
+
 def summary(state: dict) -> str:
     accounts = state["accounts"].values()
     counters = Counter(a["wallet_status"] for a in accounts)
@@ -114,12 +121,28 @@ def check(
         if not polls:
             raise typer.BadParameter("No fleet accounts found")
         state = reconcile(previous, polls, datetime.now(timezone.utc).isoformat())
-        # Keep the previous complete ciphertext on disk until encryption succeeds.
-        with tempfile.TemporaryDirectory(dir=state_file.parent) as temp:
-            encrypted = Path(temp) / state_file.name
-            crypto.encrypt_to(encrypted, store._dump_yaml(state))
-            os.replace(encrypted, state_file)
+        save_state(state_file, state)
     typer.echo(summary(state))
+
+
+@app.command()
+def notify(state_file: Path = typer.Option(..., exists=True)):
+    """Send pending balance alerts to the configured Telegram chat."""
+    if not crypto.is_encrypted_path(state_file):
+        raise typer.BadParameter("Choose an .enc.yaml state file")
+    try:
+        target = telegram.destination()
+        if target is None:
+            typer.echo("Telegram delivery awaits configuration.")
+            return
+        with state_file.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = load_state(state_file)
+            sent = telegram.deliver(state["notifications"], *target, lambda: save_state(state_file, state))
+    except telegram.TelegramError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"Telegram notifications delivered: {sent}.")
 
 
 @app.command()

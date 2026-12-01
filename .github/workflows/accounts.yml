@@ -56,3 +56,19 @@ jobs:
           git add -- state/accounts.enc.yaml
           git commit -m 'chore(billing): update encrypted account readings'
           git push origin HEAD:refs/heads/balance-state
+      - name: Deliver pending Telegram notifications
+        id: telegram
+        env:
+          SOPS_AGE_KEY: ${{ secrets.AGE_KEY }}
+        run: |
+          umask 077
+          uv run --no-sync outpost accounts notify --state-file .balance-state/state/accounts.enc.yaml >> "$GITHUB_STEP_SUMMARY"
+      - name: Save Telegram delivery receipts
+        if: ${{ !cancelled() && (steps.telegram.outcome == 'success' || steps.telegram.outcome == 'failure') }}
+        working-directory: .balance-state
+        run: |
+          if ! git diff --quiet -- state/accounts.enc.yaml; then
+            git add -- state/accounts.enc.yaml
+            git commit -m 'chore(billing): record Telegram delivery receipts'
+            git push origin HEAD:refs/heads/balance-state
+          fi
