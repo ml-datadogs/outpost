@@ -36,6 +36,12 @@ def destination() -> Optional[tuple[str, str]]:
     return token, str(chat)
 
 
+def _markdown_text(text: str) -> str:
+    """Escape literal text outside Telegram MarkdownV2 formatting entities."""
+    reserved = "\\_*[]()~`>#+-=|{}.!"
+    return "".join("\\" + character if character in reserved else character for character in text)
+
+
 def message(event: dict) -> str:
     name = {"hostkey": "HOSTKEY", "timeweb": "Timeweb", "iproyal": "IPRoyal"}.get(
         event["provider"], event["provider"]
@@ -43,15 +49,17 @@ def message(event: dict) -> str:
     low = event["event"] == "low_balance"
     title = "Low balance" if low else "Balance recovered"
     unit = event["currency"]
-    lines = [f"Outpost · {name} · {title}", f"Available: {event['balance']} {unit}"]
-    if event["basis"] == "seven_days":
-        lines.append(f"Seven days of service: {event['required']} {unit}")
-    elif event["basis"] == "card_renewal":
-        lines.append("The next renewal is billed to a card.")
-    else:
-        lines.append(f"Renewal due {event['due']}: {event['required']} {unit}")
+    lines = [f"*{_markdown_text(f'Outpost · {name} · {title}')}*", ""]
     if low:
-        lines.append(f"Shortfall: {event['shortfall']} {unit}")
+        shortfall = _markdown_text(f"{event['shortfall']} {unit}")
+        lines.append(f"Shortfall: *{shortfall}*")
+    lines.append(_markdown_text(f"Available: {event['balance']} {unit}"))
+    if event["basis"] == "seven_days":
+        lines.append(_markdown_text(f"Seven days of service: {event['required']} {unit}"))
+    elif event["basis"] == "card_renewal":
+        lines.append(_markdown_text("The next renewal is billed to a card."))
+    else:
+        lines.append(_markdown_text(f"Renewal due {event['due']}: {event['required']} {unit}"))
     return "\n".join(lines)
 
 
@@ -60,7 +68,7 @@ def send(token: str, chat: str, event: dict) -> int:
     try:
         response = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat, "text": message(event)},
+            json={"chat_id": chat, "text": message(event), "parse_mode": "MarkdownV2"},
             timeout=15,
             allow_redirects=False,
         )

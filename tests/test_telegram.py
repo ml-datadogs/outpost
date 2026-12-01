@@ -1,3 +1,5 @@
+import json
+
 import pytest
 import responses
 from outpost import telegram
@@ -43,8 +45,25 @@ def test_pending_events_resume_after_partial_delivery():
     assert len(responses.calls) == 3
     low = responses.calls[0].request.body
     recovered = responses.calls[2].request.body
-    assert isinstance(low, bytes) and b"Shortfall: 2 USD" in low
-    assert isinstance(recovered, bytes) and b"Balance recovered" in recovered
+    assert isinstance(low, bytes) and isinstance(recovered, bytes)
+    assert json.loads(low) == {
+        "chat_id": "-123",
+        "parse_mode": "MarkdownV2",
+        "text": "*Outpost · Timeweb · Low balance*\n\nShortfall: *2 USD*\nAvailable: 10 USD\n"
+        "Seven days of service: 12 USD",
+    }
+    assert json.loads(recovered)["text"].startswith("*Outpost · Timeweb · Balance recovered*\n\nAvailable:")
+
+
+def test_telegram_escapes_provider_money_and_date():
+    item = event("low_balance")
+    item.update(provider=r"A_[x]*\ops", balance="-1.50", basis="next_renewal", due="2026-12-21")
+    text = telegram.message(item)
+    assert text.startswith(r"*Outpost · A\_\[x\]\*\\ops · Low balance*")
+    assert r"Available: \-1\.50 USD" in text
+    assert r"Renewal due 2026\-12\-21: 12 USD" in text
+    item.update(event="recovered", basis="card_renewal")
+    assert telegram.message(item).endswith(r"billed to a card\.")
 
 
 @responses.activate
