@@ -11,6 +11,9 @@
 #
 # Outpost auto-detects state/inventory.enc.yaml and uses sops transparently.
 creation_rules:
+  # The operator and the scheduled workflow can independently open the billing token file.
+  - path_regex: ^state/billing-tokens\.enc\.yaml$
+    age: "age1497y0zf4yeuzqyfln2h4tayvwa6ka3en4jnys3pzf7khe66gnguspttk0e,age17ejazzrn9766t7hx8am22vlqe7ja5vvgcgyd6dx3wpzky2h934xsg3686l"
   - path_regex: state/.*\.enc\.yaml$
     # Replace with YOUR age public key from age-keygen.
     age: "age17ejazzrn9766t7hx8am22vlqe7ja5vvgcgyd6dx3wpzky2h934xsg3686l"
