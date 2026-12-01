@@ -184,6 +184,74 @@ def timeweb(nodes: list[Node]) -> dict:
     return poll
 
 
+def iproyal_orders(base: str, headers: dict, targets: set[str]) -> list:
+    orders = []
+    for product in get_json(base + "/products", headers)["data"]:
+        if product["name"] not in {"ISP Dedicated", "Datacenter Dedicated", "Static Residential"}:
+            continue
+        page = 1
+        while True:
+            result = get_json(
+                base + "/orders",
+                headers,
+                product_id=product["id"],
+                status="confirmed",
+                page=page,
+                per_page=100,
+            )
+            if int(result["meta"]["current_page"]) != page:
+                raise ValueError("Unexpected page")
+            for order in result["data"]:
+                if not (order.get("proxy_data") or {}).get("proxies"):
+                    order = get_json(base + f"/orders/{int(order['id'])}", headers)
+                hosts = set()
+                for endpoint in order["proxy_data"]["proxies"]:
+                    raw = endpoint if isinstance(endpoint, str) else endpoint.get("ip") or endpoint["host"]
+                    hosts.add(raw.split(":")[0])
+                if targets.intersection(hosts):
+                    orders.append((product, order, hosts))
+            if page >= int(result["meta"]["last_page"]):
+                break
+            page += 1
+    return orders
+
+
+def iproyal_renewal(base: str, headers: dict, orders: list) -> dict:
+    wallet_charges = []
+    card_charges = []
+    for product, order, _ in orders:
+        auto = order.get("auto_extend_settings") or {}
+        enabled = auto.get("is_enabled") is True
+        plan = (auto.get("product_plan") or {}) if enabled else {}
+        params = {"order_id": int(order["id"]), "quantity": order["quantity"], "product_id": product["id"]}
+        for field, catalog, name in (
+            ("product_plan_id", "plans", "plan_name"),
+            ("product_location_id", "locations", "location"),
+        ):
+            identifier = plan.get("id") if field == "product_plan_id" else None
+            if identifier is None:
+                identifier = order.get(field)
+            if identifier is None:
+                matches = [row["id"] for row in product[catalog] if row["name"] == order[name]]
+                if len(matches) != 1:
+                    raise ValueError("Unable to match order to product catalog")
+                identifier = matches[0]
+            params[field] = identifier
+        price = get_json(base + "/orders/calculate-pricing", headers, **params)
+        charges = card_charges if enabled and auto.get("payment_type") == "card" else wallet_charges
+        charges.append((order["expire_date"][:10], price["price_with_vat"], "USD"))
+
+    renewal: dict = (
+        next_renewal(wallet_charges, "USD")
+        if wallet_charges
+        else {"required": "0", "due": None, "basis": "card_renewal"}
+    )
+    if card_charges:
+        next_card = next_renewal(card_charges, "USD")
+        renewal["next_card_charge"] = {"amount": next_card["required"], "due": next_card["due"]}
+    return renewal
+
+
 def iproyal(proxies: list[HttpProxy]) -> dict:
     token, status = billing_token("IPROYAL_API_TOKEN")
     poll = empty_poll([p.host for p in proxies], status)
@@ -193,51 +261,18 @@ def iproyal(proxies: list[HttpProxy]) -> dict:
     headers = {"X-Access-Token": token}
     wallet(poll, lambda: (amount(get_json(base + "/balance", headers)), "USD"))
 
-    def owned_orders():
-        orders = []
-        page = 1
-        while True:
-            result = get_json(base + "/orders", headers, status="confirmed", page=page, per_page=100)
-            if int(result["meta"]["current_page"]) != page:
-                raise ValueError("Unexpected page")
-            for order in result["data"]:
-                if not (order.get("proxy_data") or {}).get("proxies"):
-                    order = get_json(base + f"/orders/{int(order['id'])}", headers)
-                endpoints = order["proxy_data"]["proxies"]
-                hosts = set()
-                for endpoint in endpoints:
-                    raw = endpoint if isinstance(endpoint, str) else endpoint.get("ip") or endpoint["host"]
-                    hosts.add(raw.split(":")[0])
-                if any(p.host in hosts for p in proxies):
-                    orders.append((order, hosts))
-            if page >= int(result["meta"]["last_page"]):
-                return orders
-            page += 1
-
-    orders, status = read(owned_orders)
+    orders, status = read(lambda: iproyal_orders(base, headers, {proxy.host for proxy in proxies}))
     if orders is not None:
         poll["access"] = "ok"
     for proxy, resource in zip(proxies, poll["ownership"]):
         resource["status"] = (
             status
             if orders is None
-            else ("matched" if any(proxy.host in hosts for _, hosts in orders) else "unmatched")
+            else ("matched" if any(proxy.host in hosts for _, _, hosts in orders) else "unmatched")
         )
     poll["renewal_status"] = "incomplete"
     if orders and all(r["status"] == "matched" for r in poll["ownership"]):
-
-        def renewal():
-            charges = []
-            for order, _ in orders:
-                params = {"order_id": int(order["id"]), "quantity": order["quantity"]}
-                for field in ("product_id", "product_plan_id", "product_location_id"):
-                    if order.get(field) is not None:
-                        params[field] = order[field]
-                price = get_json(base + "/orders/calculate-pricing", headers, **params)
-                charges.append((order["expire_date"][:10], price["price_with_vat"], "USD"))
-            return next_renewal(charges, "USD")
-
-        quote, poll["renewal_status"] = read(renewal)
+        quote, poll["renewal_status"] = read(lambda: iproyal_renewal(base, headers, orders))
         if quote is not None:
             poll["renewal"] = quote
 

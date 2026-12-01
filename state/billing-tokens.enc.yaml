@@ -1,5 +1,5 @@
 TIMEWEB_API_TOKEN: ""
-IPROYAL_API_TOKEN: ""
+IPROYAL_API_TOKEN: ENC[AES256_GCM,data:j9J0D+QWE/hrNSRSp3adzYsacB1vhMqPmWI1JgBfZzcvJhzpvY01F45CamGxid+1wIdzctymnxjGtlg1,iv:aspZP5Bruw7SCZOqR+Rhsu5ohOWqE721myFuVGpUnfA=,tag:MYXt+z+T5Qeo4M/sQ2YxXw==,type:str]
 sops:
     age:
         - enc: |
@@ -20,7 +20,7 @@ sops:
             yxm5HcSsui39+loDQfYlSJZv4Crj7KO4n/KrfSS9TZ8e2K2fAn7zCA==
             -----END AGE ENCRYPTED FILE-----
           recipient: age17ejazzrn9766t7hx8am22vlqe7ja5vvgcgyd6dx3wpzky2h934xsg3686l
-    lastmodified: "2026-12-01T06:50:31Z"
-    mac: ENC[AES256_GCM,data:lsQmuYOyMixqYPErC/1aJOYfHtmgLEbCUJDAHcYIokRNM1B52I8r5lrOOUdC/VgOK7HcqUyQsksD7ZmQxT9ZQj8Cc7uj/0oVWi8RLfSEmudaxVMTZQ0M00oBq+uNrE++pAHeNLL1ZU52suCnl605aK5dG11YQNfp/D0H46PzCxs=,iv:kQKl5nPuh6Mvxii3nuF8ULbVNOiSauYsAWLbGPwQMQo=,tag:fGCBojVk5tLY5Tr7mbs2uw==,type:str]
+    lastmodified: "2026-12-01T07:08:07Z"
+    mac: ENC[AES256_GCM,data:BULgfruPWcZt5+ISLSY+VR4U9ajx7JwoXCgcOVfC6cGSRj7JPJoex3D03izgeQRmiNISNbn2JammotARu9S5Xy+vpUFRGZpR5EDC9TxL+7PSM9b48yx79VXZGXuHPHTk3qvSp4KZCY58gTD65cZP4jIJDCOv3l9f57Ci5q/Smbc=,iv:KTRU6/mzXAAeKNfYMrOoTfHtJ0Rfmr1c1EvWe8kJ9V4=,tag:on6p54MtEVMM9XpU9BcARA==,type:str]
     unencrypted_suffix: _unencrypted
     version: 3.13.1

@@ -80,8 +80,9 @@ def test_timeweb_ownership_and_fee_independent_of_missing_iproyal(node, monkeypa
     assert "iphoster" not in polls
 
 
+@pytest.mark.parametrize("auto_card", [True, False])
 @responses.activate
-def test_iproyal_one_quote_per_order_and_separate_wallet_and_quota(monkeypatch):
+def test_iproyal_one_quote_per_order_and_separate_wallet_and_quota(monkeypatch, auto_card):
     proxies = [
         HttpProxy(provider="iproyal", host=f"192.0.2.{i}", port=12323, username="u", password="p")
         for i in [1, 2]
@@ -90,7 +91,26 @@ def test_iproyal_one_quote_per_order_and_separate_wallet_and_quota(monkeypatch):
     base = "https://apid.iproyal.com/v1/reseller"
     responses.get(base + "/balance", json=10.5)
     responses.get(
+        base + "/products",
+        json={
+            "data": [
+                {
+                    "id": 7,
+                    "name": "ISP Dedicated",
+                    "plans": [{"id": 8, "name": "Monthly"}],
+                    "locations": [{"id": 10, "name": "Test"}],
+                },
+                {"id": 11, "name": "Residential"},
+            ]
+        },
+    )
+    responses.get(
         base + "/orders",
+        match=[
+            responses.matchers.query_param_matcher(
+                {"product_id": "7", "status": "confirmed", "page": "1", "per_page": "100"}
+            )
+        ],
         json={
             "data": [{"id": 13, "proxy_data": {"proxies": []}}],
             "meta": {"current_page": 1, "last_page": 1},
@@ -101,15 +121,38 @@ def test_iproyal_one_quote_per_order_and_separate_wallet_and_quota(monkeypatch):
         json={
             "id": 13,
             "quantity": 2,
+            "plan_name": "Monthly",
+            "location": "Test",
+            "auto_extend_settings": {
+                "is_enabled": auto_card,
+                "payment_type": "card",
+                "product_plan": {"id": 9},
+            },
             "expire_date": "2027-01-15 12:00:00",
             "proxy_data": {"proxies": [p.host for p in proxies]},
         },
     )
-    responses.get(base + "/orders/calculate-pricing", json={"price_with_vat": 12})
+    responses.get(
+        base + "/orders/calculate-pricing",
+        json={"price_with_vat": 12},
+        match=[
+            responses.matchers.query_param_matcher(
+                {
+                    "product_id": "7",
+                    "order_id": "13",
+                    "quantity": "2",
+                    "product_plan_id": "9" if auto_card else "8",
+                    "product_location_id": "10",
+                }
+            )
+        ],
+    )
     responses.get("https://resi-api.iproyal.com/v1/me", json={"available_traffic": 1.75})
     result = providers.iproyal(proxies)
     assert [r["status"] for r in result["ownership"]] == ["matched", "matched"]
-    assert result["renewal"]["required"] == "12"
+    assert result["renewal"]["required"] == ("0" if auto_card else "12")
+    if auto_card:
+        assert result["renewal"]["next_card_charge"] == {"amount": "12", "due": "2027-01-15"}
     assert result["wallet"] == {"balance": "10.5", "currency": "USD"}
     assert result["remaining_gb"] == "1.75"
 
