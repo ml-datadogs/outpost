@@ -9,7 +9,10 @@ from decimal import Decimal
 from typing import Callable
 
 import requests
+import yaml
 
+from . import crypto
+from .config import settings
 from .models import HttpProxy, Node
 from .providers import ProviderError, get_provider
 from .providers.hostkey import HostkeyProvider
@@ -122,9 +125,28 @@ def hostkey(nodes: list[Node]) -> dict:
     return poll
 
 
+def billing_token(name: str):
+    """Use a configured environment override, then the repo's encrypted billing tokens."""
+    token = os.getenv(name)
+    if token:
+        return token, "unverified"
+    path = settings.state_dir / "billing-tokens.enc.yaml"
+    if path.exists():
+        try:
+            values = yaml.safe_load(crypto.decrypt(path))
+            token = values.get(name) if isinstance(values, dict) else None
+            if not isinstance(values, dict) or (token is not None and not isinstance(token, str)):
+                return None, "credential_file_error"
+            if token and token.strip():
+                return token.strip(), "unverified"
+        except (OSError, crypto.SopsError, yaml.YAMLError):
+            return None, "credential_file_error"
+    return None, "missing_credentials"
+
+
 def timeweb(nodes: list[Node]) -> dict:
-    token = os.getenv("TIMEWEB_API_TOKEN")
-    poll = empty_poll([n.name for n in nodes], "unverified" if token else "missing_credentials")
+    token, status = billing_token("TIMEWEB_API_TOKEN")
+    poll = empty_poll([n.name for n in nodes], status)
     if not token:
         return poll
     headers = {"Authorization": f"Bearer {token}"}
@@ -163,8 +185,8 @@ def timeweb(nodes: list[Node]) -> dict:
 
 
 def iproyal(proxies: list[HttpProxy]) -> dict:
-    token = os.getenv("IPROYAL_API_TOKEN")
-    poll = empty_poll([p.host for p in proxies], "unverified" if token else "missing_credentials")
+    token, status = billing_token("IPROYAL_API_TOKEN")
+    poll = empty_poll([p.host for p in proxies], status)
     if not token:
         return poll
     base = "https://apid.iproyal.com/v1/reseller"

@@ -293,9 +293,21 @@ The importer updates endpoints in the SOPS inventory by provider, IPv4 address a
 These entries are available to the account audit and are excluded from subscription rendering.
 
 The **fleet-balances** Actions workflow checks inventoried HOSTKEY, Timeweb and IPRoyal
-accounts hourly. Configure repository secrets `HOSTKEY_BILLING_API_KEY`,
-`HOSTKEY_BILLING_BASE_URL`, `TIMEWEB_API_TOKEN` and `IPROYAL_API_TOKEN` for the
-providers in use. The job uses the existing `AGE_KEY` to update the encrypted
+accounts hourly. For Timeweb and IPRoyal, edit the encrypted token file locally
+from the repository root:
+
+```bash
+export SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/outpost.key"
+sops edit state/billing-tokens.enc.yaml
+```
+
+Set `TIMEWEB_API_TOKEN` and `IPROYAL_API_TOKEN` in the editor, save, then commit
+and push the encrypted file. The next hourly check reads the tokens. A nonempty
+environment variable with the same name takes precedence. Keep the private age
+key outside Git. Actions already has a copy in its `AGE_KEY` secret.
+
+HOSTKEY uses `HOSTKEY_BILLING_API_KEY` and `HOSTKEY_BILLING_BASE_URL` from Actions
+secrets. The job uses the existing `AGE_KEY` to update the encrypted
 `state/accounts.enc.yaml` on the dedicated `balance-state` branch. The public
 workflow summary displays aggregate account and alert counts.
 

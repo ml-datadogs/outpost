@@ -1,4 +1,4 @@
-# SOPS creation rules. Encrypts only the inventory (which holds live node secrets).
+# SOPS creation rules for encrypted inventory, billing credentials, and account history.
 #
 # Setup (one time):
 #   brew install sops age

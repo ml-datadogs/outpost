@@ -58,7 +58,8 @@ def test_next_renewal_combines_only_charges_due_together():
 
 
 @responses.activate
-def test_timeweb_ownership_and_fee_independent_of_missing_iproyal(node, monkeypatch):
+def test_timeweb_ownership_and_fee_independent_of_missing_iproyal(node, monkeypatch, tmp_path):
+    monkeypatch.setattr(providers.settings, "state_dir", tmp_path)
     node.provider = "timeweb"
     proxy = HttpProxy(provider="iproyal", host="192.0.2.1", port=12323, username="u", password="p")
     inv = Inventory(nodes=[node], http_proxies=[proxy])
@@ -123,3 +124,27 @@ def test_partial_account_failure_preserves_successful_ownership(node, monkeypatc
     assert result["access"] == "ok" and result["wallet_status"] == "forbidden"
     assert result["ownership"][0]["status"] == "unmatched"
     assert "wallet" not in result
+
+
+def test_billing_token_from_sops_with_environment_override(tmp_path, monkeypatch):
+    monkeypatch.setattr(providers.settings, "state_dir", tmp_path)
+    monkeypatch.delenv("TIMEWEB_API_TOKEN", raising=False)
+    monkeypatch.delenv("IPROYAL_API_TOKEN", raising=False)
+    path = tmp_path / "billing-tokens.enc.yaml"
+    path.touch()
+
+    def decrypt(source):
+        assert source == path
+        return 'TIMEWEB_API_TOKEN: file-token\nIPROYAL_API_TOKEN: ""\n'
+
+    monkeypatch.setattr(providers.crypto, "decrypt", decrypt)
+    assert providers.billing_token("TIMEWEB_API_TOKEN")[0] == "file-token"
+    assert providers.billing_token("IPROYAL_API_TOKEN") == (None, "missing_credentials")
+
+    def unavailable(source):
+        raise providers.crypto.SopsError("decryption unavailable")
+
+    monkeypatch.setattr(providers.crypto, "decrypt", unavailable)
+    assert providers.billing_token("TIMEWEB_API_TOKEN") == (None, "credential_file_error")
+    monkeypatch.setenv("TIMEWEB_API_TOKEN", "env-token")
+    assert providers.billing_token("TIMEWEB_API_TOKEN")[0] == "env-token"

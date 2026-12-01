@@ -1,0 +1,17 @@
+TIMEWEB_API_TOKEN: ""
+IPROYAL_API_TOKEN: ""
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBDVU50TjM5WVdKaHNGYmU2
+            ZytZRzQwRUdwKys3UnlSWEhkVzNBQy85eFNZCmV4dklVVE0vWTBvT0ZDSnl6TUFM
+            WnFCaDNyaVBoaFJpVXlVVmxSS1Z4MmsKLS0tIHZCbW5PT2JERXVmK0hEVHJsZkMx
+            MHN1aE9ZQVl0dDVaUldjNUxHSGtGTzQKZ6NXfSNjL6XMNBktIeGhX/ch4zxrNs5Q
+            1pt92LftaBXC0AT4Psj0Og7xEBnD1a7oM06Gj1ZS071dEYi8eTeQuQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age17ejazzrn9766t7hx8am22vlqe7ja5vvgcgyd6dx3wpzky2h934xsg3686l
+    lastmodified: "2026-12-01T06:50:31Z"
+    mac: ENC[AES256_GCM,data:lsQmuYOyMixqYPErC/1aJOYfHtmgLEbCUJDAHcYIokRNM1B52I8r5lrOOUdC/VgOK7HcqUyQsksD7ZmQxT9ZQj8Cc7uj/0oVWi8RLfSEmudaxVMTZQ0M00oBq+uNrE++pAHeNLL1ZU52suCnl605aK5dG11YQNfp/D0H46PzCxs=,iv:kQKl5nPuh6Mvxii3nuF8ULbVNOiSauYsAWLbGPwQMQo=,tag:fGCBojVk5tLY5Tr7mbs2uw==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.1
