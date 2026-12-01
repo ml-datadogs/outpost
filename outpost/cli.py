@@ -13,10 +13,12 @@ from rich.console import Console
 from rich.table import Table
 
 from . import store
+from .accounts import app as accounts_app
 from .config import settings
 from .models import Inventory
 from .pilot import app as pilot_app
 from .providers import MANUAL_PROVIDERS, ProviderError, get_provider
+from .proxies import app as proxies_app
 
 app = typer.Typer(
     pretty_exceptions_show_locals=False,
@@ -24,6 +26,8 @@ app = typer.Typer(
     help="Automated proxy fleet: provision, monitor, rotate, render subscriptions.",
 )
 app.add_typer(pilot_app, name="pilot")
+app.add_typer(accounts_app, name="accounts")
+app.add_typer(proxies_app, name="proxies")
 console = Console()
 
 

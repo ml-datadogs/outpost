@@ -1,0 +1,58 @@
+name: fleet-balances
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: outpost-balance-state
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  balances:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: balance-state
+          path: .balance-state
+      - uses: astral-sh/setup-uv@v5
+      - name: Install dependencies
+        run: uv sync --frozen --no-dev
+      - name: Install SOPS
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo sops https://github.com/getsops/sops/releases/download/v3.9.4/sops-v3.9.4.linux.amd64
+          echo '5488e32bc471de7982ad895dd054bbab3ab91c417a118426134551e9626e4e85  sops' | sha256sum --check
+          sudo install -m 755 sops /usr/local/bin/sops
+      - name: Check accounts and encrypt history
+        env:
+          SOPS_AGE_KEY: ${{ secrets.AGE_KEY }}
+          HOSTKEY_API_KEY: ${{ secrets.HOSTKEY_BILLING_API_KEY }}
+          HOSTKEY_BASE_URL: ${{ secrets.HOSTKEY_BILLING_BASE_URL }}
+          TIMEWEB_API_TOKEN: ${{ secrets.TIMEWEB_API_TOKEN }}
+          IPROYAL_API_TOKEN: ${{ secrets.IPROYAL_API_TOKEN }}
+        run: |
+          umask 077
+          if ! uv run --no-sync outpost accounts check --state-file .balance-state/state/accounts.enc.yaml \
+              >> "$GITHUB_STEP_SUMMARY" 2> "$RUNNER_TEMP/accounts-error"; then
+            echo "::error::Unable to update encrypted balance history."
+            exit 1
+          fi
+      - name: Save encrypted history
+        working-directory: .balance-state
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- state/accounts.enc.yaml
+          git commit -m 'chore(billing): update encrypted account readings'
+          git push origin HEAD:refs/heads/balance-state

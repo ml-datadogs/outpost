@@ -83,6 +83,8 @@ def save_inventory(
     inv: Inventory, settings: Settings = default_settings, path: Optional[Path] = None
 ) -> Path:
     target = path or settings.inventory_path
+    if inv.http_proxies and not crypto.is_encrypted_path(target):
+        raise ValueError("Proxy credentials require a SOPS-encrypted inventory")
     if not crypto.is_encrypted_path(target) and target.name == "inventory.yaml":
         # plaintext fallback: warn loudly because this file holds live credentials
         print(

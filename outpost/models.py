@@ -150,11 +150,20 @@ class Registry(BaseModel):
         return out
 
 
+class HttpProxy(BaseModel):
+    provider: str
+    host: str
+    port: int = Field(ge=1, le=65535)
+    username: str = Field(repr=False)
+    password: str = Field(repr=False)
+
+
 class Inventory(BaseModel):
     """Single source of truth for live nodes."""
 
     version: int = 1
     nodes: List[Node] = Field(default_factory=list)
+    http_proxies: List[HttpProxy] = Field(default_factory=list)
 
     def get(self, node_id: str) -> Optional[Node]:
         for n in self.nodes:

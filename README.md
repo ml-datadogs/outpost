@@ -285,3 +285,25 @@ uv run pytest -q               # tests
 ```bash
 uv run pytest -q
 ```
+
+## Fleet accounts and balance alerts
+
+Import an IPRoyal HTTP export with `uv run outpost proxies import-iproyal "<csv-path>"`.
+The importer updates endpoints in the SOPS inventory by provider, IPv4 address and port.
+These entries are available to the account audit and are excluded from subscription rendering.
+
+The **fleet-balances** Actions workflow checks inventoried HOSTKEY, Timeweb and IPRoyal
+accounts hourly. Configure repository secrets `HOSTKEY_BILLING_API_KEY`,
+`HOSTKEY_BILLING_BASE_URL`, `TIMEWEB_API_TOKEN` and `IPROYAL_API_TOKEN` for the
+providers in use. The job uses the existing `AGE_KEY` to update the encrypted
+`state/accounts.enc.yaml` on the dedicated `balance-state` branch. The public
+workflow summary displays aggregate account and alert counts.
+
+Run `uv run outpost accounts report` locally with the inventory age key to read
+the latest account access, resource matches, wallet readings and notifications.
+The first insufficient reading opens an alert. Funding the next renewal, or seven
+days of Timeweb charges, records a recovery. A failed poll retains the last
+successful reading and its timestamp. Missing renewal data leaves an open alert in place.
+For an independent first local check, run
+`uv run outpost accounts check --initialize --state-file state/pilot-private/accounts.enc.yaml`.
+Use the same path with `accounts report --state-file` to inspect that local history.
