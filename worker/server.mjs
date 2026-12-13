@@ -17,6 +17,7 @@ const env = {
   HAPP_PROVIDER_ID: process.env.HAPP_PROVIDER_ID,
   HAPP_ROUTING_PROFILE: process.env.HAPP_ROUTING_PROFILE,
   HAPP_TV_PACKAGES: process.env.HAPP_TV_PACKAGES,
+  HAPP_TV_ROUTING_PROFILE: process.env.HAPP_TV_ROUTING_PROFILE,
   SUB_TOKEN: token,
   SUBS: {
     async get(kind) {

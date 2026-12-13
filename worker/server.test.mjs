@@ -172,7 +172,7 @@ test("serves happ-tv with Android TV per-app split headers and isolates happ", a
   assert.equal(tvRes.headers.get("app-auto-start"), "1");
   assert.equal(tvRes.headers.get("subscription-autoconnect"), "1");
   assert.equal(tvRes.headers.get("subscription-autoconnect-type"), "lowestdelay");
-  assert.match(tvRes.headers.get("routing"), /^happ:\/\/routing\/onadd\//);
+  assert.equal(tvRes.headers.get("routing"), "happ://routing/off");
   assert.equal(await tvRes.text(), tvFeed);
 
   const phoneRes = await fetch(`${origin}/${token}/happ`);
@@ -181,6 +181,7 @@ test("serves happ-tv with Android TV per-app split headers and isolates happ", a
   assert.equal(phoneRes.headers.get("per-app-proxy-mode"), null);
   assert.equal(phoneRes.headers.get("per-app-proxy-list-set"), null);
   assert.equal(phoneRes.headers.get("app-auto-start"), null);
+  assert.match(phoneRes.headers.get("routing"), /^happ:\/\/routing\/onadd\//);
   assert.equal(await phoneRes.text(), feed);
 
   child.kill();

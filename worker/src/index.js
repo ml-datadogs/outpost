@@ -92,7 +92,12 @@ export default {
         headers["profile-update-interval"] = "1";
       }
       if (request.method === "GET" || request.method === "HEAD") {
-        const routing = routingHeader(env.HAPP_ROUTING_PROFILE);
+        const routing =
+          kind === "happ-tv"
+            ? env.HAPP_TV_ROUTING_PROFILE !== undefined
+              ? routingHeader(env.HAPP_TV_ROUTING_PROFILE)
+              : "happ://routing/off"
+            : routingHeader(env.HAPP_ROUTING_PROFILE);
         if (routing) headers.routing = routing;
       }
       if (typeof env.HAPP_PROVIDER_ID === "string" && /^[A-Za-z0-9]{8}$/.test(env.HAPP_PROVIDER_ID)) {
