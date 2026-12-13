@@ -170,3 +170,26 @@ def test_singbox_and_xray_render_ai_clean_upstream(node):
     assert xr_tags["ai-clean"]["protocol"] == "socks"
     assert xr["routing"]["rules"][0]["outboundTag"] == "ai-clean"
     assert "domain:anthropic.com" in xr["routing"]["rules"][0]["domain"]
+
+
+def test_happ_tv_orders_reality_first_and_never_includes_socks(node, inventory):
+    from outpost.render import render_happ_tv
+
+    node.tags = ["adopted"]
+    sub = render_happ_tv(inventory)
+    links = base64.b64decode(sub).decode().splitlines()
+    assert links[0].startswith("vless://")
+    assert links[1].startswith("vless://")
+    assert all(not link.startswith("socks://") for link in links)
+    labels = [unquote(urlsplit(link).fragment) for link in links]
+    assert labels[:2] == [f"🇳🇱 {node.name}-reality", f"🇳🇱 {node.name}-reality-443"]
+
+
+def test_happ_tv_pilot_filtering(node, inventory):
+    from outpost.render import render_happ_tv
+
+    node.tags = ["adopted", "happ-pilot"]
+    assert render_happ_tv(inventory, include_pilot=False) == ""
+    links = base64.b64decode(render_happ_tv(inventory, include_pilot=True)).decode().splitlines()
+    assert len(links) >= 4
+    assert links[0].startswith("vless://")

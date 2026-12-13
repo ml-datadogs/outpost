@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 import worker from "./src/index.js";
@@ -6,6 +6,8 @@ import worker from "./src/index.js";
 const secretDirectory = process.env.OUTPOST_SECRET_DIR ?? "/run/outpost";
 const token = readFileSync(`${secretDirectory}/token`, "utf8").trim();
 const feed = readFileSync(`${secretDirectory}/happ`, "utf8").trim();
+const tvFeedPath = `${secretDirectory}/happ-tv`;
+const tvFeed = existsSync(tvFeedPath) ? readFileSync(tvFeedPath, "utf8").trim() : "";
 if (!/^[a-f0-9]{64}$/.test(token) || !feed) {
   throw new Error("A 64-character hex token and a nonempty Happ feed are required");
 }
@@ -14,14 +16,21 @@ const env = {
   HAPP_COLOR_PROFILE: process.env.HAPP_COLOR_PROFILE,
   HAPP_PROVIDER_ID: process.env.HAPP_PROVIDER_ID,
   HAPP_ROUTING_PROFILE: process.env.HAPP_ROUTING_PROFILE,
+  HAPP_TV_PACKAGES: process.env.HAPP_TV_PACKAGES,
   SUB_TOKEN: token,
-  SUBS: { async get(kind) { return kind === "happ" ? feed : null; } },
+  SUBS: {
+    async get(kind) {
+      if (kind === "happ") return feed;
+      if (kind === "happ-tv") return tvFeed || null;
+      return null;
+    },
+  },
 };
 
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(`http://outpost.local${request.url}`);
-    if (!/^\/[^/]+\/happ$/.test(url.pathname)) {
+    if (!/^\/[^/]+\/happ(?:-tv)?$/.test(url.pathname)) {
       response.writeHead(404).end();
       return;
     }

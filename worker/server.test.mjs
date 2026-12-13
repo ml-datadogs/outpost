@@ -12,6 +12,7 @@ import worker from "./src/index.js";
 const entrypoint = fileURLToPath(new URL("./server.mjs", import.meta.url));
 const token = "a".repeat(64);
 const feed = Buffer.from("socks://test@proxy.example:1080#Test").toString("base64");
+const tvFeed = Buffer.from("vless://test@example.com:2053#TV").toString("base64");
 const providerId = "Test1234";
 const profile = { backgroundColors: ["#101C2CFF", "#14283DFF"], buttonColor: "#54DEC7FF" };
 const routing = {
@@ -22,13 +23,17 @@ const routing = {
   DomainStrategy: "IPIfNonMatch",
 };
 
-async function start(t, body = feed) {
+async function start(t, body = feed, tvBody = undefined) {
   const directory = await mkdtemp(join(tmpdir(), "outpost-server-"));
   t.after(() => rm(directory, { recursive: true }));
-  await Promise.all([
+  const writes = [
     writeFile(join(directory, "token"), token),
     writeFile(join(directory, "happ"), body),
-  ]);
+  ];
+  if (tvBody !== undefined) {
+    writes.push(writeFile(join(directory, "happ-tv"), tvBody));
+  }
+  await Promise.all(writes);
   const child = spawn(process.execPath, [entrypoint], {
     env: {
       ...process.env,
@@ -147,4 +152,63 @@ test("keeps the feed usable with absent, invalid, or disabled routing", async ()
     ...env, HAPP_ROUTING_PROFILE: JSON.stringify(routing),
   });
   assert.equal(surge.headers.get("routing"), null);
+});
+
+test("serves happ-tv with Android TV per-app split headers and isolates happ", async (t) => {
+  const { child, exited, logs } = await start(t, feed, tvFeed);
+  const port = await Promise.race([
+    once(child.stdout, "data").then(([line]) => Number(line.toString().trim().split(" ").at(-1))),
+    exited.then(() => assert.fail(logs.join(""))),
+  ]);
+  const origin = `http://127.0.0.1:${port}`;
+
+  const tvRes = await fetch(`${origin}/${token}/happ-tv`);
+  assert.equal(tvRes.status, 200);
+  assert.equal(tvRes.headers.get("profile-title"), "Outpost TV");
+  assert.equal(tvRes.headers.get("profile-update-interval"), "1");
+  assert.equal(tvRes.headers.get("providerid"), providerId);
+  assert.equal(tvRes.headers.get("per-app-proxy-mode"), "on");
+  assert.equal(tvRes.headers.get("per-app-proxy-list-set"), "org.smarttube.stable,top.rootu.lampa");
+  assert.equal(tvRes.headers.get("app-auto-start"), "1");
+  assert.equal(tvRes.headers.get("subscription-autoconnect"), "1");
+  assert.equal(tvRes.headers.get("subscription-autoconnect-type"), "lowestdelay");
+  assert.match(tvRes.headers.get("routing"), /^happ:\/\/routing\/onadd\//);
+  assert.equal(await tvRes.text(), tvFeed);
+
+  const phoneRes = await fetch(`${origin}/${token}/happ`);
+  assert.equal(phoneRes.status, 200);
+  assert.equal(phoneRes.headers.get("profile-title"), "Outpost");
+  assert.equal(phoneRes.headers.get("per-app-proxy-mode"), null);
+  assert.equal(phoneRes.headers.get("per-app-proxy-list-set"), null);
+  assert.equal(phoneRes.headers.get("app-auto-start"), null);
+  assert.equal(await phoneRes.text(), feed);
+
+  child.kill();
+  await exited;
+  assert.ok(!logs.join("").includes(token));
+  assert.ok(!logs.join("").includes(tvFeed));
+});
+
+test("returns 404 for happ-tv when feed is absent and omits invalid TV packages", async (t) => {
+  const { child, exited, logs } = await start(t, feed);
+  const port = await Promise.race([
+    once(child.stdout, "data").then(([line]) => Number(line.toString().trim().split(" ").at(-1))),
+    exited.then(() => assert.fail(logs.join(""))),
+  ]);
+  const missing = await fetch(`http://127.0.0.1:${port}/${token}/happ-tv`);
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("per-app-proxy-mode"), null);
+  child.kill();
+  await exited;
+
+  const invalidPkg = await worker.fetch(new Request(`https://test.local/${token}/happ-tv`), {
+    SUB_TOKEN: token,
+    HAPP_PROVIDER_ID: providerId,
+    HAPP_TV_PACKAGES: "bad package name!",
+    SUBS: { async get(kind) { return kind === "happ-tv" ? tvFeed : null; } },
+  });
+  assert.equal(invalidPkg.status, 200);
+  assert.equal(invalidPkg.headers.get("per-app-proxy-mode"), null);
+  assert.equal(invalidPkg.headers.get("per-app-proxy-list-set"), null);
+  assert.equal(invalidPkg.headers.get("subscription-autoconnect"), "1");
 });

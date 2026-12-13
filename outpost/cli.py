@@ -211,18 +211,25 @@ def destroy(
 def render(
     surge: bool = typer.Option(False, "--surge"),
     happ: bool = typer.Option(False, "--happ"),
+    happ_tv: bool = typer.Option(
+        False, "--happ-tv", help="Render TV-only Happ subscription without residential SOCKS5"
+    ),
+    include_pilot: bool = typer.Option(
+        False, "--include-pilot", help="Include active happ-pilot VPS profiles in --happ-tv"
+    ),
     out: Optional[Path] = typer.Option(None, "--out", help="directory to write subscription files"),
 ):
     """Render Surge and/or Happ subscriptions from the inventory."""
-    from .render import render_happ, render_surge
+    from .render import render_happ, render_happ_tv, render_surge
 
-    if not surge and not happ:
+    if not surge and not happ and not happ_tv:
         surge = happ = True
     control_path = os.getenv("OUTPOST_HAPP_CONTROL_FILE")
-    if happ and (settings.happ_socks_url or control_path) and out is None:
+    if ((happ and (settings.happ_socks_url or control_path)) or (happ_tv and control_path)) and out is None:
         raise typer.BadParameter("Use --out when private Happ entries are configured.")
 
     inv = _load_inv()
+    control_link = Path(control_path).read_text().strip() if control_path else None
     outputs = {}
     if surge:
         outputs["outpost.surge.conf"] = render_surge(inv)
@@ -231,7 +238,16 @@ def render(
             outputs["outpost.happ.txt"] = render_happ(
                 inv,
                 socks_url=settings.happ_socks_url,
-                control_link=Path(control_path).read_text().strip() if control_path else None,
+                control_link=control_link,
+            )
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from None
+    if happ_tv:
+        try:
+            outputs["outpost.happ-tv.txt"] = render_happ_tv(
+                inv,
+                include_pilot=include_pilot,
+                control_link=control_link,
             )
         except ValueError as exc:
             raise typer.BadParameter(str(exc)) from None
@@ -241,7 +257,11 @@ def render(
         for fname, content in outputs.items():
             from .pilot import private_file
 
-            if fname == "outpost.happ.txt" and not content and (out / fname).exists():
+            if (
+                fname in ("outpost.happ.txt", "outpost.happ-tv.txt")
+                and not content
+                and (out / fname).exists()
+            ):
                 console.print("[yellow]empty Happ render; preserving previous file[/yellow]")
                 continue
             private_file(out / fname, content)

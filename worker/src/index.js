@@ -4,6 +4,7 @@
  * Serves token-gated subscriptions that Surge and Happ poll:
  *   GET /<SUB_TOKEN>/surge          -> Surge-format proxy list (Hysteria2 + Trojan)
  *   GET /<SUB_TOKEN>/happ           -> base64 share-link bundle (Hysteria2 + Trojan + Reality)
+ *   GET /<SUB_TOKEN>/happ-tv        -> base64 share-link bundle for Android TV (no residential SOCKS5)
  *   GET /<SUB_TOKEN>/fallback       -> tier-3 public configs mirror (untrusted exits!)
  *   GET /<SUB_TOKEN>/fallback-white -> same, whitelist-regime variant
  *
@@ -12,6 +13,17 @@
  * for the fallback bundles (see docs/fallbacks.md). The path token is matched
  * against the SUB_TOKEN secret because surge/happ contain live proxy credentials.
  */
+const DEFAULT_TV_PACKAGES = "org.smarttube.stable,top.rootu.lampa";
+const PACKAGE_LIST_RE =
+  /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+(?:,[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)*$/;
+
+function tvPackagesHeader(value) {
+  if (value === undefined) return DEFAULT_TV_PACKAGES;
+  if (typeof value !== "string") return;
+  const trimmed = value.trim();
+  if (PACKAGE_LIST_RE.test(trimmed)) return trimmed;
+}
+
 function colorProfileHeader(value) {
   if (typeof value !== "string") return;
   if (value.trim() === "resetcolors") return "resetcolors";
@@ -58,7 +70,7 @@ export default {
     if (!env.SUB_TOKEN || token !== env.SUB_TOKEN) {
       return new Response("forbidden\n", { status: 403 });
     }
-    if (!["surge", "happ", "fallback", "fallback-white"].includes(kind)) {
+    if (!["surge", "happ", "happ-tv", "fallback", "fallback-white"].includes(kind)) {
       return new Response("not found\n", { status: 404 });
     }
 
@@ -74,8 +86,11 @@ export default {
     if (kind === "surge") {
       headers["content-disposition"] = 'inline; filename="outpost.conf"';
     }
-    if (kind === "happ") {
-      headers["profile-title"] = "Outpost";
+    if (kind === "happ" || kind === "happ-tv") {
+      headers["profile-title"] = kind === "happ-tv" ? "Outpost TV" : "Outpost";
+      if (kind === "happ-tv") {
+        headers["profile-update-interval"] = "1";
+      }
       if (request.method === "GET" || request.method === "HEAD") {
         const routing = routingHeader(env.HAPP_ROUTING_PROFILE);
         if (routing) headers.routing = routing;
@@ -84,6 +99,22 @@ export default {
         headers.providerid = env.HAPP_PROVIDER_ID;
         const profile = colorProfileHeader(env.HAPP_COLOR_PROFILE);
         if (profile) headers["color-profile"] = profile;
+        if (kind === "happ-tv") {
+          const tvApps = tvPackagesHeader(env.HAPP_TV_PACKAGES);
+          if (tvApps) {
+            headers["per-app-proxy-mode"] = "on";
+            headers["per-app-proxy-list-set"] = tvApps;
+          }
+          headers["app-auto-start"] = "1";
+          headers["subscription-auto-update-enable"] = "1";
+          headers["subscription-auto-update-open-enable"] = "1";
+          headers["subscription-ping-onopen-enabled"] = "1";
+          headers["ping-type"] = "proxy";
+          headers["check-url-via-proxy"] = "https://cp.cloudflare.com/generate_204";
+          headers["subscriptions-sort-type"] = "ping";
+          headers["subscription-autoconnect"] = "1";
+          headers["subscription-autoconnect-type"] = "lowestdelay";
+        }
       }
     }
     return new Response(body, { headers });

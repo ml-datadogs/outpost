@@ -244,6 +244,13 @@ def _happ_socks_link(proxy_url: str) -> str:
     return f"socks://{auth}@{host}:{port}#{label}"
 
 
+def _prepend_control_link(links: List[str], control_link: Optional[str]) -> None:
+    if control_link and control_link not in links:
+        if not control_link.startswith("vless://") or any(c.isspace() for c in control_link):
+            raise ValueError("Invalid Hostkey control link")
+        links.insert(0, control_link)
+
+
 def render_happ(
     inv: Inventory,
     reality_dest: str = DEFAULT_REALITY_DEST,
@@ -253,11 +260,43 @@ def render_happ(
 ) -> str:
     """Happ universal subscription: base64 of newline-joined share links."""
     links = render_happ_links(inv, reality_dest)
-    if control_link and control_link not in links:
-        if not control_link.startswith("vless://") or any(c.isspace() for c in control_link):
-            raise ValueError("Invalid Hostkey control link")
-        links.insert(0, control_link)
+    _prepend_control_link(links, control_link)
     if socks_url:
         links.insert(0, _happ_socks_link(socks_url))
+    body = "\n".join(links)
+    return base64.b64encode(body.encode("utf-8")).decode("ascii")
+
+
+def render_happ_tv_links(
+    inv: Inventory,
+    reality_dest: str = DEFAULT_REALITY_DEST,
+    *,
+    include_pilot: bool = False,
+) -> List[str]:
+    """Happ TV share links: VLESS/Reality profiles first, optionally including pilot profiles."""
+    links = []
+    for node in _renderable(inv):
+        profs = happ_profiles(node, reality_dest)
+        ordered = [
+            *(v for k, v in profs.items() if k.startswith("reality-")),
+            *(v for k, v in profs.items() if not k.startswith("reality-")),
+        ]
+        for link in ordered:
+            key = profile_key(link, node.ip or "", node.country)
+            if include_pilot or "happ-pilot" not in node.tags or key in node.happ_approved:
+                links.append(link)
+    return links
+
+
+def render_happ_tv(
+    inv: Inventory,
+    reality_dest: str = DEFAULT_REALITY_DEST,
+    *,
+    include_pilot: bool = False,
+    control_link: Optional[str] = None,
+) -> str:
+    """Happ Android TV subscription: VPS exits only, never metered residential SOCKS5."""
+    links = render_happ_tv_links(inv, reality_dest, include_pilot=include_pilot)
+    _prepend_control_link(links, control_link)
     body = "\n".join(links)
     return base64.b64encode(body.encode("utf-8")).decode("ascii")
