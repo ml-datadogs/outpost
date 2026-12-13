@@ -332,3 +332,30 @@ Each acknowledged message gets a receipt in the encrypted balance history.
 A failed send leaves that event pending for the next run. If Telegram accepts a
 message and the receipt is lost before it can be persisted, a retry can deliver
 the message again.
+
+## 24/7 Watchdog (`k8s-prod`) & macOS Menubar (`OutpostBar.app`)
+
+The always-on watchdog (`outpost/watchdog_daemon.py` + `outpost/watchdog_core.py`) runs
+in `k8s-prod` (`namespace: outpost`) using stdlib Python mounted from GitOps ConfigMaps.
+It checks proxy health every 5 minutes, polls Timeweb/HOSTKEY/IPRoyal billing every 15 minutes,
+maintains a live pinned status message in Telegram with interactive payment/snooze buttons,
+and exposes token-gated HTTP endpoints (`/watchdog/<token>/status`, `/mac-report`, `/refresh`)
+on `https://outpost.dirtyinfra.xyz/watchdog/...`.
+
+Sync credentials and watchdog code to the local `k8s` GitOps checkout and Mac client config:
+
+```bash
+uv run outpost watchdog sync-k8s
+```
+
+Legacy GitHub Actions Telegram delivery in `.github/workflows/accounts.yml` is gated behind
+repository variable `OUTPOST_GHA_TELEGRAM == 'true'` so the `k8s-prod` bot does not duplicate alerts
+while the `balance-state` branch keeps archiving hourly encrypted readings.
+
+Build and install the native SwiftUI menu bar app (`/Applications/OutpostBar.app`), which merges
+`k8s-prod` status with live `surge-cli` RU checks and falls back locally before k8s deployment:
+
+```bash
+uv run outpost menubar install
+uv run outpost menubar render --json
+```

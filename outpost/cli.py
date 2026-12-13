@@ -19,6 +19,7 @@ from .models import Inventory
 from .pilot import app as pilot_app
 from .providers import MANUAL_PROVIDERS, ProviderError, get_provider
 from .proxies import app as proxies_app
+from .watchdog_cli import menubar_app, watchdog_app
 
 app = typer.Typer(
     pretty_exceptions_show_locals=False,
@@ -28,6 +29,8 @@ app = typer.Typer(
 app.add_typer(pilot_app, name="pilot")
 app.add_typer(accounts_app, name="accounts")
 app.add_typer(proxies_app, name="proxies")
+app.add_typer(watchdog_app, name="watchdog")
+app.add_typer(menubar_app, name="menubar")
 console = Console()
 
 

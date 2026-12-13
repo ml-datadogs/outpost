@@ -58,6 +58,7 @@ jobs:
           git push origin HEAD:refs/heads/balance-state
       - name: Deliver pending Telegram notifications
         id: telegram
+        if: ${{ vars.OUTPOST_GHA_TELEGRAM == 'true' }}
         env:
           SOPS_AGE_KEY: ${{ secrets.AGE_KEY }}
         run: |
