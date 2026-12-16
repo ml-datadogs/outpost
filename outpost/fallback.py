@@ -1,6 +1,6 @@
 """Tier-3 fallback sync: mirror igareck/vpn-configs-for-russia into our subscription.
 
-Fetches the upstream auto-tested share-link lists (see docs/fallbacks.md), validates
+Fetches the upstream auto-tested share-link lists (see docs/networking/fallbacks.md), validates
 and dedupes them, and produces base64 subscription bodies in the same universal
 format as the Happ render. CI publishes them to KV so the worker can serve them at
 ``/<token>/fallback`` and ``/<token>/fallback-white`` — a stable URL that keeps

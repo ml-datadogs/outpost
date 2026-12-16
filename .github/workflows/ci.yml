@@ -41,7 +41,4 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile OutpostBar
-        run: |
-          xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 \
-            macos/OutpostBar/Sources/*.swift -o "$RUNNER_TEMP/OutpostBar"
+      - run: make check-macos

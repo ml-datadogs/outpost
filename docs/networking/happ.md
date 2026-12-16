@@ -1,11 +1,11 @@
 # Happ client setup
 
-## Current status (2026-11-20)
+## Historical snapshot (2026-11-20)
 
 The managed inventory renders zero Happ links. GitHub Actions still renders
 the subscription and skips publishing to Cloudflare KV. The separate IPRoyal
 Netherlands SOCKS5 endpoint passed a Surge policy test and has a direct Happ
-setup documented in the [playbook](claude-account-playbook.md).
+setup documented in the [playbook](../research/claude-account-playbook.md).
 
 The managed Happ feed keeps its base64 share-link format. The Worker sets the
 subscription title to **Outpost**. Eligible nodes have a country flag in the
@@ -20,11 +20,12 @@ HTTPS route points to the Cilium Gateway in `k8s-prod`. The Node service runs
 the same token check and Happ response as the Worker. Cloudflare DNS resolves
 the hostname to the cluster's existing load balancer.
 
-The deployment uses a pinned Node base image and mounts the server files from
-the [infrastructure GitOps repository](https://github.com/infra-incubator/k8s/tree/main/cluster/infrastructure/outpost).
-When changing the server, update the GitOps copy of `worker/server.mjs`,
-`worker/src/index.js`, and `worker/package.json` together. The ConfigMap hash
-rolls the pod when the mounted code changes.
+The [Node server](../../worker/server.mjs) reads files from
+`OUTPOST_SECRET_DIR` (default `/run/outpost`) on startup. It requires a
+64-character lowercase hex `token` and a nonempty `happ` file. The optional
+`happ-tv` file enables the Android TV endpoint. See the
+[subscription guide](../operations/subscriptions.md) for image releases.
+Deployment configuration lives in the separate GitOps checkout.
 
 Set `HAPP_PROVIDER_ID` in the Kubernetes Deployment to send Happ's optional
 `providerid` response header. Add `outpost.dirtyinfra.xyz` to the corresponding

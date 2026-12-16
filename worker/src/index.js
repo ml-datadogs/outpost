@@ -10,7 +10,7 @@
  *
  * The rendered bodies live in a KV namespace (binding: SUBS, keys matching the
  * path kinds), written by CI: `outpost render` for surge/happ, `outpost fallback`
- * for the fallback bundles (see docs/fallbacks.md). The path token is matched
+ * for the fallback bundles (see docs/networking/fallbacks.md). The path token is matched
  * against the SUB_TOKEN secret because surge/happ contain live proxy credentials.
  */
 const DEFAULT_TV_PACKAGES = "org.smarttube.stable,top.rootu.lampa";

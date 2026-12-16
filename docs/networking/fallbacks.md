@@ -73,7 +73,7 @@ messengers/news and to bootstrap repairs of tiers 1–2.
 
 ### Cloudflare mirror
 
-CI ([.github/workflows/fallback.yml](../.github/workflows/fallback.yml)) pulls the
+CI ([.github/workflows/fallback.yml](../../.github/workflows/fallback.yml)) pulls the
 upstream lists on a six-hour schedule and validates and deduplicates them with
 `outpost fallback`. As of 2026-11-20 it skips Cloudflare KV writes because
 `CF_OK` is unset. With publishing enabled, the same token-gated Worker can serve

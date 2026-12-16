@@ -67,11 +67,12 @@ uv run outpost render --out dist-subs
 Clients on a pinned self-signed node keep working until they refresh the
 subscription — the pin changes when the cert does, so refresh promptly.
 
-## CI
+## Where rotation runs
 
-`.github/workflows/monitor.yml` passes `CLOUDFLARE_API_TOKEN` (secret) and
-`OUTPOST_DNS_ZONE` (variable) so rotated nodes get DNS + certs unattended. Without
-them, rotation still works but replacements land on self-signed certs.
+Run rotation on the operator machine with `CLOUDFLARE_API_TOKEN` and
+`OUTPOST_DNS_ZONE` configured for per-node certificates. The
+[subscription workflow](../../.github/workflows/monitor.yml) only renders
+feeds and optionally publishes them to KV. It never rotates nodes.
 
 ## Troubleshooting
 
