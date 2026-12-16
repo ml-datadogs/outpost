@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -13,13 +12,15 @@ from rich.console import Console
 from rich.table import Table
 
 from . import store
-from .accounts import app as accounts_app
+from .billing.accounts import app as accounts_app
 from .config import settings
+from .desktop.cli import menubar_app
+from .files import write_atomic
 from .models import Inventory
-from .pilot import app as pilot_app
+from .pilot.cli import app as pilot_app
 from .providers import MANUAL_PROVIDERS, ProviderError, get_provider
 from .proxies import app as proxies_app
-from .watchdog_cli import menubar_app, watchdog_app
+from .watchdog.cli import watchdog_app
 
 app = typer.Typer(
     pretty_exceptions_show_locals=False,
@@ -258,8 +259,6 @@ def render(
     if out:
         out.mkdir(parents=True, exist_ok=True)
         for fname, content in outputs.items():
-            from .pilot import private_file
-
             if (
                 fname in ("outpost.happ.txt", "outpost.happ-tv.txt")
                 and not content
@@ -267,7 +266,7 @@ def render(
             ):
                 console.print("[yellow]empty Happ render; preserving previous file[/yellow]")
                 continue
-            private_file(out / fname, content)
+            write_atomic(out / fname, content)
             console.print(f"[green]wrote[/green] {out / fname}")
     else:
         for fname, content in outputs.items():
@@ -382,7 +381,7 @@ def probe(
     dns: Optional[str] = typer.Option(None, "--dns", help="LAN resolver (defaults to env)"),
 ):
     """Test reachability from inside the restricted network (route-bypass) and record it."""
-    from .reachability import isp_probe
+    from .reachability import probe_node, probe_targets
 
     gw = gateway or settings.lan_gateway
     if not gw:
@@ -391,20 +390,11 @@ def probe(
     resolver = dns or settings.lan_dns
 
     inv = _load_inv()
-    targets = [
-        n for n in inv.nodes if n.ip and "happ-pilot" not in n.tags and (node_id is None or n.id == node_id)
-    ]
+    targets = probe_targets(inv, node_id)
     if node_id and not targets:
         raise typer.BadParameter("Select a legacy node or use pilot run --node for a Happ pilot")
     for n in targets:
-        if not n.ip:
-            continue
-        res = isp_probe(n.ip, n.ports.trojan, gateway=gw, dns=resolver)
-        n.health.reachable = res.ok
-        n.health.latency_ms = res.latency_ms
-        n.health.checked_at = datetime.now(timezone.utc)
-        n.health.source = "probe"
-        n.health.note = res.error
+        res = probe_node(n, gateway=gw, dns=resolver)
         verdict = "[green]reachable[/green]" if res.ok else f"[red]blocked[/red] ({res.error})"
         console.print(f"{n.name} {n.ip}:{n.ports.trojan} -> {verdict} {res.latency_ms or ''}")
     _save(inv)

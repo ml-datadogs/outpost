@@ -2,8 +2,8 @@ from decimal import Decimal
 
 import pytest
 import responses
-from outpost import account_providers as providers
-from outpost.accounts import poll_accounts, reconcile, summary
+from outpost.billing import providers
+from outpost.billing.accounts import poll_accounts, reconcile, summary
 from outpost.models import HttpProxy, Inventory
 from outpost.proxies import import_csv
 

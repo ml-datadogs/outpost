@@ -26,7 +26,8 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from outpost import store  # noqa: E402
 from outpost.config import settings  # noqa: E402
-from outpost.reachability import isp_probe  # noqa: E402
+from outpost.files import write_atomic  # noqa: E402
+from outpost.reachability import isp_probe, probe_node, probe_targets  # noqa: E402
 
 
 def _now_iso() -> str:
@@ -54,15 +55,8 @@ def main() -> int:
     report = {"checked_at": _now_iso(), "nodes": [], "regions": []}
 
     # Node reachability (trojan TCP port is a good general signal).
-    for node in inv.nodes:
-        if not node.ip or "happ-pilot" in node.tags:
-            continue
-        res = isp_probe(node.ip, node.ports.trojan, gateway=args.gateway, dns=args.dns)
-        node.health.reachable = res.ok
-        node.health.latency_ms = res.latency_ms
-        node.health.checked_at = datetime.now(timezone.utc)
-        node.health.source = "probe"
-        node.health.note = res.error
+    for node in probe_targets(inv):
+        res = probe_node(node, gateway=args.gateway, dns=args.dns)
         report["nodes"].append(
             {
                 "id": node.id,
@@ -96,8 +90,7 @@ def main() -> int:
 
     store.save_inventory(inv, settings)
     store.save_registry(reg, settings)
-    Path(args.report).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.report).write_text(json.dumps(report, indent=2))
+    write_atomic(Path(args.report), json.dumps(report, indent=2))
     print(f"wrote {args.report}")
 
     if args.push:

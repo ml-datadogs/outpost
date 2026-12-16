@@ -9,8 +9,8 @@ from typing import Optional
 import requests
 import yaml
 
-from . import crypto
-from .config import settings
+from .. import crypto
+from ..config import settings
 
 
 class TelegramError(RuntimeError):

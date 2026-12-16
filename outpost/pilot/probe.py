@@ -16,7 +16,7 @@ from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from .server.pilot import GECKO_PACKET_SIZE, hy2_mask
+from ..server.pilot import GECKO_PACKET_SIZE, hy2_mask
 
 TRACE = "https://1.1.1.1/cdn-cgi/trace"
 TRANSFER = "https://speed.cloudflare.com/__down?bytes=1048576"

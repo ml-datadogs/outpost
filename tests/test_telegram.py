@@ -2,7 +2,7 @@ import json
 
 import pytest
 import responses
-from outpost import telegram
+from outpost.billing import telegram
 
 TOKEN = "123:test"
 URL = f"https://api.telegram.org/bot{TOKEN}/sendMessage"

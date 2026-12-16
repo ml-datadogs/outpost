@@ -8,9 +8,9 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
-from .config import settings
-from .models import Node
-from .server.bootstrap import _connect, _run
+from ..config import settings
+from ..models import Node
+from ..server.bootstrap import _connect, _run
 
 SERVICES = {
     "xray": "run -test -config /usr/local/etc/xray/config.json",

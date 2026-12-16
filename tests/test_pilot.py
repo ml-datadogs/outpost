@@ -14,8 +14,8 @@ from threading import Thread
 
 import pytest
 from outpost.cli import app
-from outpost.pilot import MOSCOW, qualification
-from outpost.pilot_probe import client_outbound, curl, tunnel
+from outpost.pilot.probe import client_outbound, curl, tunnel
+from outpost.pilot.qualification import MOSCOW, qualification
 from outpost.render import happ_profiles, profile_key, render_happ_links
 from outpost.server.xray import render_xray_config
 from typer.testing import CliRunner
@@ -194,7 +194,7 @@ def test_slot_thresholds_and_retries():
 
 
 def test_import_twice_and_short_transfer_rollback(tmp_path, monkeypatch, inventory, node):
-    from outpost import pilot
+    from outpost.pilot import cli as pilot
 
     node.tags.append("happ-pilot")
     monkeypatch.setattr(pilot.settings, "state_dir", tmp_path)
@@ -226,7 +226,7 @@ def test_import_twice_and_short_transfer_rollback(tmp_path, monkeypatch, invento
 def test_update_rolls_back_on_failed_postcheck(node, tmp_path, monkeypatch):
     from unittest.mock import MagicMock, Mock
 
-    from outpost import pilot_update
+    from outpost.pilot import update as pilot_update
 
     monkeypatch.setattr(pilot_update.settings, "state_dir", tmp_path)
     monkeypatch.setattr(pilot_update, "_connect", MagicMock())

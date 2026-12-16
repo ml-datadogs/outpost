@@ -16,10 +16,10 @@ from typing import Optional
 import typer
 import yaml
 
-from . import account_providers as providers
-from . import crypto, store, telegram
-from .config import REPO_ROOT
-from .models import Inventory
+from .. import crypto, store
+from ..config import REPO_ROOT
+from ..models import Inventory
+from . import providers, telegram
 
 app = typer.Typer(help="Check fleet accounts and read private balance notifications.")
 STATE_FILE = Path("state/accounts.enc.yaml")

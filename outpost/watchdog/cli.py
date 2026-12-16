@@ -1,4 +1,4 @@
-"""CLI helpers for syncing 24/7 watchdog config to k8s-prod and installing SwiftBar menubar."""
+"""Sync watchdog configuration to the GitOps checkout and local client."""
 
 from __future__ import annotations
 
@@ -17,34 +17,17 @@ import typer
 import yaml
 from dotenv import dotenv_values
 
-from . import crypto, menubar, store
-from .config import REPO_ROOT, settings
-from .server.singbox import UpstreamProxy, parse_upstream_proxy
-from .watchdog_core import DEFAULT_PLAYBOOKS
+from .. import crypto, menubar, store
+from ..config import REPO_ROOT, settings
+from ..files import write_atomic
+from ..server.singbox import UpstreamProxy, parse_upstream_proxy
+from ..watchdog_core import DEFAULT_PLAYBOOKS
 
 watchdog_app = typer.Typer(help="Configure and sync the 24/7 k8s-prod Outpost watchdog.")
-menubar_app = typer.Typer(help="Install and test the macOS SwiftBar menubar plugin.")
 
 DEFAULT_SURGE_LIVE_CONF = (
     Path.home() / "Library" / "Application Support" / "Surge" / "Profiles" / "Default.conf"
 )
-
-
-def _write_private_file(path: Path, content: str, mode: int = 0o600) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(content)
-            handle.flush()
-        os.chmod(tmp_name, mode)
-        os.replace(tmp_name, path)
-    finally:
-        if os.path.exists(tmp_name):
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
 
 
 def _main_checkout() -> Path:
@@ -64,9 +47,9 @@ def _main_checkout() -> Path:
 
 
 def _load_env_map() -> Dict[str, str]:
-    candidates = [REPO_ROOT / ".env", _main_checkout() / ".env"]
+    candidates = dict.fromkeys([_main_checkout() / ".env", REPO_ROOT / ".env"])
     merged: Dict[str, str] = {}
-    for env_path in reversed(candidates):
+    for env_path in candidates:
         if env_path.exists():
             for k, v in dotenv_values(env_path).items():
                 if v is not None and v.strip():
@@ -200,7 +183,7 @@ def _encrypt_k8s_sops(k8s_dir: Path, target_file: Path, plaintext_yaml: str) -> 
         )
         if proc.returncode != 0:
             raise RuntimeError(f"sops encrypt failed for {rel}: {proc.stderr.strip()}")
-        _write_private_file(target_file, proc.stdout, mode=0o644)
+        write_atomic(target_file, proc.stdout, mode=0o644)
     finally:
         Path(tmp_path).unlink(missing_ok=True)
 
@@ -375,10 +358,8 @@ def sync_k8s(
         )
         return
 
-    _write_private_file(menubar.DEFAULT_LOCAL_CONFIG, json.dumps(local_config, indent=2, ensure_ascii=False))
-    _write_private_file(
-        menubar.DEFAULT_CLIENT_CONFIG, json.dumps(client_config, indent=2, ensure_ascii=False)
-    )
+    write_atomic(menubar.DEFAULT_LOCAL_CONFIG, json.dumps(local_config, indent=2, ensure_ascii=False))
+    write_atomic(menubar.DEFAULT_CLIENT_CONFIG, json.dumps(client_config, indent=2, ensure_ascii=False))
 
     watchdog_dir = k8s_dir / "watchdog"
     watchdog_dir.mkdir(parents=True, exist_ok=True)
@@ -412,111 +393,3 @@ def sync_k8s(
         f"{sum(bool(v) for v in (timeweb_token, hostkey_api_key, iproyal_token))} billing providers "
         f"to {k8s_dir} and {menubar.DEFAULT_CLIENT_CONFIG}."
     )
-
-
-LAUNCH_AGENT_LABEL = "xyz.dirtyinfra.outpost-bar"
-DEFAULT_APP_DEST = Path("/Applications/OutpostBar.app")
-
-
-def _select_app_dest(app_dest: Path = DEFAULT_APP_DEST) -> Path:
-    parent = app_dest.parent
-    if os.access(parent, os.W_OK):
-        return app_dest
-    return Path.home() / "Applications" / app_dest.name
-
-
-def build_outpost_bar_app(app_dest: Path = DEFAULT_APP_DEST) -> Path:
-    """Compile the native SwiftUI OutpostBar.app bundle and ad-hoc sign it."""
-    src_dir = REPO_ROOT / "macos" / "OutpostBar"
-    swift_sources = sorted((src_dir / "Sources").glob("*.swift"))
-    if not swift_sources:
-        raise RuntimeError(f"No Swift sources found in {src_dir / 'Sources'}")
-    plist_template = (src_dir / "Info.plist").read_text(encoding="utf-8")
-    plist_xml = plist_template.replace("__OUTPOST_REPO_ROOT__", str(REPO_ROOT))
-
-    dest = _select_app_dest(app_dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".OutpostBar-build-", dir=str(dest.parent)) as tmp_dir:
-        staged = Path(tmp_dir) / dest.name
-        macos_dir = staged / "Contents" / "MacOS"
-        resources_dir = staged / "Contents" / "Resources"
-        macos_dir.mkdir(parents=True, exist_ok=True)
-        resources_dir.mkdir(parents=True, exist_ok=True)
-        (staged / "Contents" / "Info.plist").write_text(plist_xml, encoding="utf-8")
-
-        binary = macos_dir / "OutpostBar"
-        subprocess.run(
-            [
-                "xcrun",
-                "swiftc",
-                "-O",
-                "-parse-as-library",
-                "-swift-version",
-                "5",
-                "-target",
-                "arm64-apple-macosx14.0",
-                *[str(p) for p in swift_sources],
-                "-o",
-                str(binary),
-            ],
-            check=True,
-        )
-        subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(staged)], check=True)
-        if dest.exists():
-            shutil.rmtree(dest)
-        shutil.move(str(staged), str(dest))
-    return dest
-
-
-def _install_launch_agent(app_bundle: Path) -> Path:
-    agent_path = Path.home() / "Library" / "LaunchAgents" / f"{LAUNCH_AGENT_LABEL}.plist"
-    exe = app_bundle / "Contents" / "MacOS" / "OutpostBar"
-    agent_path.parent.mkdir(parents=True, exist_ok=True)
-    plist = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-        '<plist version="1.0">\n<dict>\n'
-        f"  <key>Label</key>\n  <string>{LAUNCH_AGENT_LABEL}</string>\n"
-        f"  <key>ProgramArguments</key>\n  <array>\n    <string>{exe}</string>\n  </array>\n"
-        "  <key>RunAtLoad</key>\n  <true/>\n"
-        "  <key>KeepAlive</key>\n  <false/>\n"
-        "</dict>\n</plist>\n"
-    )
-    _write_private_file(agent_path, plist, mode=0o644)
-    return agent_path
-
-
-@menubar_app.command("install")
-def install_menubar(
-    launch: bool = typer.Option(True, "--launch/--no-launch", help="Launch OutpostBar after building."),
-) -> None:
-    """Compile and install the native macOS OutpostBar.app menu bar app."""
-    client_cfg = menubar.load_json_file(menubar.DEFAULT_CLIENT_CONFIG)
-    if isinstance(client_cfg, dict):
-        client_cfg["repo_root"] = str(REPO_ROOT)
-        _write_private_file(
-            menubar.DEFAULT_CLIENT_CONFIG, json.dumps(client_cfg, indent=2, ensure_ascii=False)
-        )
-
-    app_bundle = build_outpost_bar_app()
-    agent_path = _install_launch_agent(app_bundle)
-    typer.echo(f"Installed OutpostBar: {app_bundle} (LaunchAgent: {agent_path})")
-
-    if launch:
-        subprocess.run(["pkill", "-x", "OutpostBar"], check=False)
-        subprocess.run(["open", "-g", "-a", str(app_bundle)], check=True)
-
-
-@menubar_app.command("render")
-def render_menubar(
-    force: bool = typer.Option(False, "--force", help="Force immediate refresh of probes and billing."),
-    probe_surge: bool = typer.Option(False, "--probe-surge", help="Re-probe Surge policies now."),
-    as_json: bool = typer.Option(False, "--json", help="Print normalized JSON payload for OutpostBar."),
-) -> None:
-    """Print the current menubar status to stdout."""
-    status, cfg = menubar.fetch_status(force=force, probe_surge=probe_surge)
-    if as_json:
-        typer.echo(json.dumps(menubar.build_menubar_payload(status, cfg), ensure_ascii=False))
-        return
-    typer.echo(menubar.render_swiftbar(status, "outpost-menubar", telegram_url=cfg.get("telegram_url")))

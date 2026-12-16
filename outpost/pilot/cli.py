@@ -6,7 +6,6 @@ import json
 import math
 import os
 import sqlite3
-import tempfile
 import time
 from contextlib import closing
 from dataclasses import asdict, dataclass
@@ -15,18 +14,18 @@ from decimal import Decimal, InvalidOperation
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Optional
-from zoneinfo import ZoneInfo
 
 import typer
 
-from . import store
-from .config import settings
-from .models import Inventory, NodeStatus
-from .pilot_probe import check_origin, measure
-from .render import happ_profiles, profile_key
+from .. import store
+from ..config import settings
+from ..files import write_atomic
+from ..models import Inventory, NodeStatus
+from ..render import happ_profiles, profile_key
+from .probe import check_origin, measure
+from .qualification import date_at, home_slots, qualification
 
 app = typer.Typer(help="On-demand Happ qualification and fleet costs.")
-MOSCOW = ZoneInfo("Europe/Moscow")
 
 
 @dataclass
@@ -119,21 +118,10 @@ def run(node: Optional[str] = None, profile: Optional[str] = None, interface: st
         raise typer.Exit(1)
 
 
-def private_file(path: Path, data: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as f:
-        try:
-            f.write(data)
-            f.close()
-            os.replace(f.name, path)
-        finally:
-            Path(f.name).unlink(missing_ok=True)
-
-
 @app.command()
 def trial(out: Path = typer.Option(...), node: Optional[str] = None):
     """Write candidate share links for local import into Happ before qualification."""
-    private_file(out, "\n".join(p.link for p in selected(node, None)) + "\n")
+    write_atomic(out, "\n".join(p.link for p in selected(node, None)) + "\n")
 
 
 @app.command()
@@ -167,42 +155,6 @@ def mobile(
             detail=json.dumps({"operator": operator, "happ": version}),
         )
     typer.echo(stage)
-
-
-def home_slots(rows, now: int) -> dict[int, bool]:
-    # Use the last 288 completed quarter hours. Keep the first attempt per slot.
-    end = now // 900
-    slots = {}
-    for r in rows:
-        slot = r["stamp"] // 900
-        if r["network"] == "home" and end - 288 <= slot < end:
-            slots.setdefault(slot, bool(r["ok"]))
-    return slots
-
-
-def qualification(rows, now: int) -> Optional[str]:
-    home = [r for r in rows if r["network"] == "home"]
-    if not home or now - home[0]["stamp"] < 72 * 3600:
-        return "Pilot duration below 72 hours"
-    slots = home_slots(home, now)
-    if len(slots) < 260 or sum(slots.values()) * 100 < 99 * len(slots):
-        return f"Home gate: {sum(slots.values())}/{len(slots)} successful, {len(slots)}/288 observed"
-    if not home[-1]["ok"] or now - home[-1]["stamp"] > 1800:
-        return "Fresh successful home sample required"
-    mobile = [r for r in rows if r["network"] == "mobile" and 0 <= now - r["stamp"] <= 72 * 3600]
-    if not mobile or not mobile[-1]["ok"] or now - mobile[-1]["stamp"] > 86400:
-        return "Fresh successful cellular test required"
-    periods: dict = {}
-    for r in mobile:
-        local = datetime.fromtimestamp(r["stamp"], MOSCOW)
-        periods.setdefault(local.date(), {})[local.hour >= 12] = r["ok"]
-    if sum(len(halves) == 2 and all(halves.values()) for halves in periods.values()) < 3:
-        return "Morning and evening cellular tests required on three days"
-    return None
-
-
-def date_at(ts: int) -> date:
-    return datetime.fromtimestamp(ts, MOSCOW).date()
 
 
 @app.command()
@@ -358,7 +310,7 @@ def report():
 @app.command("server-report")
 def server_report(node: str):
     """Read the daily service and network snapshots from one pilot VPS."""
-    from .server.bootstrap import _connect, _run
+    from ..server.bootstrap import _connect, _run
 
     n = store.load_inventory().get(node)
     if n is None or "happ-pilot" not in n.tags:
@@ -370,7 +322,7 @@ def server_report(node: str):
 @app.command("export-targets")
 def export_targets(out: Path = typer.Option(...)):
     """Private client-only manifest for the independent RU probe."""
-    private_file(out, json.dumps([asdict(p) for p in selected(None, None)]))
+    write_atomic(out, json.dumps([asdict(p) for p in selected(None, None)]))
 
 
 @app.command("export-samples")
@@ -382,7 +334,7 @@ def export_samples(out: Path = typer.Option(...)):
             "WHERE network='home' AND stamp>=? ORDER BY stamp,rowid",
             (int(time.time()) - 4 * 86400,),
         )
-        private_file(out, json.dumps([dict(r) for r in rows]))
+        write_atomic(out, json.dumps([dict(r) for r in rows]))
 
 
 @app.command("import-samples")
@@ -426,7 +378,7 @@ def import_samples(source: Path):
 @app.command("update")
 def update_command(node: str, service: str, binary: Path, interface: str = "en0"):
     """Roll a Linux core binary to one pilot VPS with before/after tunnel checks."""
-    from .pilot_update import update
+    from .update import update
 
     inv = store.load_inventory()
     n = inv.get(node)

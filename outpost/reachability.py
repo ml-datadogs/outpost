@@ -11,7 +11,10 @@ import socket
 import subprocess
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Optional
+
+from .models import Inventory, Node
 
 
 @dataclass
@@ -97,3 +100,22 @@ def isp_probe(
     finally:
         if added:
             _route("delete", ip, gateway)
+
+
+def probe_targets(inv: Inventory, node_id: Optional[str] = None) -> list[Node]:
+    """Legacy TCP checks must never overwrite Happ pilot measurements."""
+    return [
+        n for n in inv.nodes if n.ip and "happ-pilot" not in n.tags and (node_id is None or n.id == node_id)
+    ]
+
+
+def probe_node(node: Node, *, gateway: str, dns: Optional[str]) -> ProbeResult:
+    if not node.ip:
+        raise ValueError("Missing node IP")
+    result = isp_probe(node.ip, node.ports.trojan, gateway=gateway, dns=dns)
+    node.health.reachable = result.ok
+    node.health.latency_ms = result.latency_ms
+    node.health.checked_at = datetime.now(timezone.utc)
+    node.health.source = "probe"
+    node.health.note = result.error
+    return result
