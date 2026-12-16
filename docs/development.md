@@ -10,7 +10,7 @@ in [pyproject.toml](../pyproject.toml). The Node tests use built-in modules.
 | `make setup` | Sync the locked development environment |
 | `make check` | Ruff format check, Ruff lint, ty and both test suites |
 | `make test` | pytest and `npm --prefix worker test` |
-| `make check-macos` | Compile and link the Swift app for Apple Silicon and macOS 14 with Xcode tools in a temporary directory |
+| `make check-macos` | Compile OutpostBar for Apple Silicon and macOS 14, then decode a synthetic Python payload with the Swift models |
 | `make format` | Reformat Python files with Ruff |
 
 Run `uv run --frozen pytest tests/test_watchdog.py` for a focused check.

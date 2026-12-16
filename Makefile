@@ -16,7 +16,11 @@ test:
 check-macos:
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 \
-		macos/OutpostBar/Sources/*.swift -o "$$dir/OutpostBar"
+		macos/OutpostBar/Sources/*.swift -o "$$dir/OutpostBar"; \
+	xcrun swiftc -parse-as-library -swift-version 5 macos/OutpostBar/Sources/Models.swift \
+		tests/BridgeCheck.swift -o "$$dir/BridgeCheck"; \
+	python3 -S -m tests.bridge_fixture > "$$dir/status.json"; \
+	"$$dir/BridgeCheck" < "$$dir/status.json"
 
 format:
 	uv run --frozen ruff format .

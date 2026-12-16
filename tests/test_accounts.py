@@ -2,6 +2,7 @@ from decimal import Decimal
 
 import pytest
 import responses
+from outpost import watchdog_core
 from outpost.billing import providers
 from outpost.billing.accounts import poll_accounts, reconcile, summary
 from outpost.models import HttpProxy, Inventory
@@ -155,6 +156,15 @@ def test_iproyal_one_quote_per_order_and_separate_wallet_and_quota(monkeypatch, 
         assert result["renewal"]["next_card_charge"] == {"amount": "12", "due": "2027-01-15"}
     assert result["wallet"] == {"balance": "10.5", "currency": "USD"}
     assert result["remaining_gb"] == "1.75"
+
+    # Replay the same mocked provider responses through the standalone poller.
+    def fetch(url, *, headers, params=None):
+        return providers.get_json(url, headers, **(params or {}))
+
+    monkeypatch.setattr(watchdog_core, "_http_json", fetch)
+    live = watchdog_core.poll_iproyal("example", [p.host for p in proxies])
+    for key in ("ownership", "wallet", "renewal", "renewal_status"):
+        assert live[key] == result[key]
 
 
 @responses.activate
