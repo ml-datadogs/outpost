@@ -1,0 +1,24 @@
+name: Set up Outpost
+description: Install the locked Python environment and optionally SOPS on the Linux runner.
+inputs:
+  dev:
+    description: Include development tools
+    default: "false"
+  sops:
+    description: Install SOPS for encrypted state
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+    - shell: bash
+      run: uv sync --frozen ${{ inputs.dev == 'true' && '--dev' || '--no-dev' }}
+    - if: inputs.sops == 'true'
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        curl -fsSLo sops https://github.com/getsops/sops/releases/download/v3.9.4/sops-v3.9.4.linux.amd64
+        echo '5488e32bc471de7982ad895dd054bbab3ab91c417a118426134551e9626e4e85  sops' | sha256sum --check
+        sudo install -m 755 sops /usr/local/bin/sops

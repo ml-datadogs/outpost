@@ -25,15 +25,10 @@ jobs:
         with:
           ref: balance-state
           path: .balance-state
-      - uses: astral-sh/setup-uv@v5
-      - name: Install dependencies
-        run: uv sync --frozen --no-dev
-      - name: Install SOPS
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSLo sops https://github.com/getsops/sops/releases/download/v3.9.4/sops-v3.9.4.linux.amd64
-          echo '5488e32bc471de7982ad895dd054bbab3ab91c417a118426134551e9626e4e85  sops' | sha256sum --check
-          sudo install -m 755 sops /usr/local/bin/sops
+      - uses: ./.github/actions/setup-python
+        with:
+          sops: "true"
+
       - name: Check accounts and encrypt history
         env:
           SOPS_AGE_KEY: ${{ secrets.AGE_KEY }}

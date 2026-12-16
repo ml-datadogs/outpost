@@ -9,7 +9,7 @@ everything), whether:
 Writes the results back into the (encrypted) inventory + registry and an optional
 plaintext report, then optionally commits & pushes so CI can act on the inside view.
 
-Run standalone (no install needed):  python3 agent/probe.py --push
+Run from the checkout with dependencies installed: uv run python agent/probe.py --push
 """
 
 from __future__ import annotations
@@ -41,6 +41,10 @@ def main() -> int:
     parser.add_argument("--report", default=str(REPO_ROOT / "state" / "probe-report.json"))
     args = parser.parse_args()
 
+    if args.push and settings.state_dir.resolve() != (REPO_ROOT / "state").resolve():
+        parser.error("--push requires the repository state directory")
+    if Path(args.report).resolve() in {settings.inventory_path.resolve(), settings.registry_path.resolve()}:
+        parser.error("Report path must be separate from inventory and registry")
     if not args.gateway:
         print("ERROR: no LAN gateway (set OUTPOST_LAN_GATEWAY or --gateway)", file=sys.stderr)
         return 2
@@ -97,20 +101,29 @@ def main() -> int:
     print(f"wrote {args.report}")
 
     if args.push:
-        _git_push()
+        return _git_push()
     return 0
 
 
-def _git_push() -> None:
+def _git_push() -> int:
+    paths = ["state/registry.yaml"]
+    if settings.inventory_path.name == "inventory.enc.yaml":
+        paths.append("state/inventory.enc.yaml")
+    git = ["git", "-C", str(REPO_ROOT)]
     try:
-        subprocess.run(["git", "-C", str(REPO_ROOT), "add", "state/"], check=True)
+        subprocess.run([*git, "add", "--", *paths], check=True)
+        if subprocess.run([*git, "diff", "--cached", "--quiet", "--", *paths]).returncode == 0:
+            return 0
+        # --only leaves unrelated staged changes out of this commit.
         subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "commit", "-m", "probe: update reachability"],
+            [*git, "commit", "--only", "-m", "chore(probe): update reachability", "--", *paths],
             check=True,
         )
-        subprocess.run(["git", "-C", str(REPO_ROOT), "push"], check=True)
+        subprocess.run([*git, "push"], check=True)
     except subprocess.CalledProcessError as exc:
-        print(f"git push skipped/failed: {exc}", file=sys.stderr)
+        print(f"git push failed: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

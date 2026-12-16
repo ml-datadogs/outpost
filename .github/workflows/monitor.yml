@@ -23,25 +23,16 @@ jobs:
     env:
       # Render + publish only. Inventory is never mutated or committed here.
       # For liveness / rotate / reap, run locally:
-      #   uv run outpost monitor
-      #   uv run outpost rotate --reap
+      #   uv run --no-sync outpost monitor
+      #   uv run --no-sync outpost rotate --reap
       OUTPOST_AI_PROXY_URL: ${{ secrets.OUTPOST_AI_PROXY_URL }}
       SOPS_AGE_KEY_FILE: ${{ github.workspace }}/.age/outpost.key
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
+      - uses: ./.github/actions/setup-python
         with:
-          enable-cache: true
-
-      - name: Install project
-        run: |
-          uv sync --frozen
-          # sops for inventory decryption
-          SOPS_VER=v3.9.0
-          curl -fsSL -o /usr/local/bin/sops "https://github.com/getsops/sops/releases/download/${SOPS_VER}/sops-${SOPS_VER}.linux.amd64"
-          chmod +x /usr/local/bin/sops
+          sops: "true"
 
       - name: Materialize secrets
         run: |
@@ -50,7 +41,7 @@ jobs:
           chmod 600 .age/outpost.key
 
       - name: Render subscriptions
-        run: uv run outpost render --out dist-subs
+        run: uv run --no-sync outpost render --out dist-subs
 
       - name: Publish subscriptions to Cloudflare KV
         if: ${{ vars.CF_OK == 'true' }}

@@ -25,7 +25,6 @@ from .watchdog_core import DEFAULT_PLAYBOOKS
 watchdog_app = typer.Typer(help="Configure and sync the 24/7 k8s-prod Outpost watchdog.")
 menubar_app = typer.Typer(help="Install and test the macOS SwiftBar menubar plugin.")
 
-DEFAULT_K8S_OUTPOST_DIR = Path("/Users/evv/dev/projects/data-fields/k8s/cluster/infrastructure/outpost")
 DEFAULT_SURGE_LIVE_CONF = (
     Path.home() / "Library" / "Application Support" / "Surge" / "Profiles" / "Default.conf"
 )
@@ -48,8 +47,7 @@ def _write_private_file(path: Path, content: str, mode: int = 0o600) -> None:
                 pass
 
 
-def _load_env_map() -> Dict[str, str]:
-    candidates = [REPO_ROOT / ".env"]
+def _main_checkout() -> Path:
     try:
         common = subprocess.check_output(
             ["git", "rev-parse", "--git-common-dir"],
@@ -60,12 +58,13 @@ def _load_env_map() -> Dict[str, str]:
         common_path = Path(common)
         if not common_path.is_absolute():
             common_path = (REPO_ROOT / common_path).resolve()
-        main_env = common_path.parent / ".env"
-        if main_env not in candidates:
-            candidates.append(main_env)
+        return common_path.parent
     except (subprocess.SubprocessError, OSError):
-        pass
+        return REPO_ROOT
 
+
+def _load_env_map() -> Dict[str, str]:
+    candidates = [REPO_ROOT / ".env", _main_checkout() / ".env"]
     merged: Dict[str, str] = {}
     for env_path in reversed(candidates):
         if env_path.exists():
@@ -221,16 +220,21 @@ def _lookup_telegram_url(bot_token: str) -> Optional[str]:
 
 @watchdog_app.command("sync-k8s")
 def sync_k8s(
-    k8s_dir: Path = typer.Option(
-        DEFAULT_K8S_OUTPOST_DIR,
+    k8s_dir: Optional[Path] = typer.Option(
+        None,
         "--k8s-dir",
         help="Path to cluster/infrastructure/outpost in the k8s GitOps repository.",
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help="Validate and summarize without writing files."),
 ) -> None:
     """Build watchdog config, encrypt k8s SopsSecret, and write local Mac client config."""
-    inv = store.load_inventory(settings)
     env_map = _load_env_map()
+    if k8s_dir is None:
+        default = _main_checkout().parent / "k8s" / "cluster" / "infrastructure" / "outpost"
+        k8s_dir = Path(env_map.get("OUTPOST_K8S_DIR", str(default)))
+    k8s_dir = k8s_dir.expanduser().resolve()
+    _find_k8s_repo_root(k8s_dir)
+    inv = store.load_inventory(settings)
     tokens_path = settings.state_dir / "billing-tokens.enc.yaml"
     billing_tokens = yaml.safe_load(crypto.decrypt(tokens_path)) if tokens_path.exists() else {}
     if not isinstance(billing_tokens, dict):

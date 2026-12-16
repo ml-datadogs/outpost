@@ -14,7 +14,6 @@ final class StatusStore: ObservableObject {
     private var timer: Timer?
 
     private nonisolated static let launchAgentLabel = "xyz.dirtyinfra.outpost-bar"
-    private nonisolated static let primaryRepoPath = "/Users/evv/dev/projects/data-fields/outpost"
 
     private static var cacheURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -46,7 +45,7 @@ final class StatusStore: ObservableObject {
         timer?.invalidate()
     }
 
-    nonisolated static func resolveRepoRoot() -> String {
+    nonisolated static func resolveRepoRoot() -> String? {
         let fm = FileManager.default
         if let envRoot = ProcessInfo.processInfo.environment["OUTPOST_REPO_ROOT"],
            fm.fileExists(atPath: "\(envRoot)/outpost/menubar.py")
@@ -64,10 +63,6 @@ final class StatusStore: ObservableObject {
             return cfgRoot
         }
 
-        if fm.fileExists(atPath: "\(primaryRepoPath)/outpost/menubar.py") {
-            return primaryRepoPath
-        }
-
         if let infoRoot = Bundle.main.object(forInfoDictionaryKey: "OutpostRepoRoot") as? String,
            !infoRoot.isEmpty,
            fm.fileExists(atPath: "\(infoRoot)/outpost/menubar.py")
@@ -75,7 +70,7 @@ final class StatusStore: ObservableObject {
             return infoRoot
         }
 
-        return primaryRepoPath
+        return nil
     }
 
     private static func loadCache() -> BridgePayload? {
@@ -99,7 +94,6 @@ final class StatusStore: ObservableObject {
             "/opt/homebrew/bin/python3",
             "/usr/local/bin/python3",
             "\(repoRoot)/.venv/bin/python3",
-            "\(primaryRepoPath)/.venv/bin/python3",
         ]
         for path in candidates where fm.isExecutableFile(atPath: path) {
             return path
@@ -108,10 +102,15 @@ final class StatusStore: ObservableObject {
     }
 
     nonisolated static func runBridgeSync(
-        repoRoot: String,
+        repoRoot: String?,
         force: Bool,
         probeSurgeOnly: Bool
     ) -> Result<(BridgePayload, Data), Error> {
+        guard let repoRoot else {
+            return .failure(NSError(domain: "OutpostBar", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Не найден Outpost. Укажите OUTPOST_REPO_ROOT или переустановите OutpostBar.",
+            ]))
+        }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: resolvePythonExecutable(repoRoot: repoRoot))
         var args = ["-m", "outpost.menubar", "--json"]

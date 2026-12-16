@@ -21,11 +21,13 @@ secrets/
 # Decrypted inventory must NEVER be committed. Only the *.enc.yaml is safe.
 state/inventory.yaml
 state/*.plain.yaml
+state/probe-report.json
 
 # Rendered subscriptions (contain live credentials)
 dist-subs/
 *.surge.conf
 *.happ.txt
+*.happ-tv.txt
 
 # Node / worker
 node_modules/
