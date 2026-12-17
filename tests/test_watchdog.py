@@ -476,6 +476,50 @@ def test_daemon_http_endpoints_and_no_secret_leakage(tmp_path: Path, monkeypatch
         httpd.server_close()
 
 
+@pytest.mark.parametrize("pinned_id", [None, 42])
+def test_watchdog_background_checks_never_send_telegram_messages(tmp_path, monkeypatch, pinned_id):
+    bot = daemon.TelegramBotClient("fixture", "1")
+    calls = []
+
+    def fake_call(method, payload, **kwargs):
+        calls.append(method)
+        assert method == "editMessageText"
+        assert payload["message_id"] == pinned_id
+        return True
+
+    def fake_billing(config, state, ts):
+        state["last_billing_at"] = ts
+        state["billing"]["accounts"]["timeweb"] = {
+            "wallet": {"balance": "500" if healthy else "0", "currency": "RUB"},
+            "wallet_status": "ok",
+            "renewal": {"required": "100", "hourly_burn": "0.5", "basis": "seven_days"},
+        }
+
+    monkeypatch.setattr(bot, "_call", fake_call)
+    monkeypatch.setattr(core, "poll_billing", fake_billing)
+    monkeypatch.setattr(core, "probe_target", lambda target: {"ok": healthy})
+    controller = daemon.WatchdogController(_base_config(), tmp_path / "state.json", bot=bot)
+    controller.state["telegram"]["pinned_message_id"] = pinned_id
+    ts = _now_ts()
+
+    for minute in range(0, 61, 5):
+        healthy = minute >= 45
+        status = controller.tick(now_ts=ts + minute * 60)
+        assert status["services"][0]["status"] == ("up" if healthy else "down")
+        assert status["accounts"][0]["severity"] == ("ok" if healthy else "depleted")
+
+    for minute in range(65, 126, 5):
+        healthy = minute >= 110
+        status = controller.ingest_mac_report(
+            {"policies": {"warsaw-snell": {"ok": healthy}}}, now_ts=ts + minute * 60
+        )
+        assert status["services"][1]["status"] == ("up" if healthy else "ru_blocked")
+
+    assert bool(calls) == (pinned_id is not None)
+    assert controller.state["service_alerts"] == {}
+    assert controller.state["billing_alerts"] == {}
+
+
 def test_telegram_bot_pin_sync_auth_and_snooze(tmp_path: Path, monkeypatch):
     calls: List[tuple] = []
 
@@ -506,8 +550,8 @@ def test_telegram_bot_pin_sync_auth_and_snooze(tmp_path: Path, monkeypatch):
     state["telegram"]["last_dashboard_html"] = "old"
     changed2 = bot.sync_pinned_dashboard(state, "<b>new</b>", {"inline_keyboard": []})
     assert changed2 is True
-    assert state["telegram"]["pinned_message_id"] == 77
-    assert any(m == "pinChatMessage" and p["message_id"] == 77 for m, p in calls)
+    assert state["telegram"]["pinned_message_id"] is None
+    assert [m for m, _ in calls] == ["editMessageText"]
 
     # Controller update auth & snooze
     cfg = _base_config()
@@ -520,6 +564,13 @@ def test_telegram_bot_pin_sync_auth_and_snooze(tmp_path: Path, monkeypatch):
     calls.clear()
     controller.handle_telegram_update({"message": {"chat": {"id": 999}, "text": "/status"}})
     assert calls == []
+
+    controller.handle_telegram_update({"message": {"chat": {"id": 100500}, "text": "/pin"}})
+    assert controller.state["telegram"]["pinned_message_id"] == 77
+    assert [m for m, _ in calls] == ["sendMessage", "pinChatMessage"]
+    calls.clear()
+    controller.handle_telegram_update({"message": {"chat": {"id": 100500}, "text": "/status"}})
+    assert [m for m, _ in calls] == ["sendMessage"]
 
     controller.handle_telegram_update(
         {

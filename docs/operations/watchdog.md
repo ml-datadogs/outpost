@@ -3,9 +3,16 @@
 The always-on watchdog (`outpost/watchdog_daemon.py` + `outpost/watchdog_core.py`) runs
 in `k8s-prod` (`namespace: outpost`) using stdlib Python mounted from GitOps ConfigMaps.
 It checks proxy health every 5 minutes, polls Timeweb/HOSTKEY/IPRoyal billing every 15 minutes,
-maintains a live pinned status message in Telegram with interactive payment/snooze buttons,
+maintains a live pinned status message in Telegram with refresh and payment buttons,
 and exposes token-gated HTTP endpoints (`/watchdog/<token>/status`, `/mac-report`, `/refresh`)
 on `https://outpost.dirtyinfra.xyz/watchdog/...`.
+
+## Telegram dashboard
+
+Background checks only edit an existing dashboard. Service failures, recoveries
+and billing changes never send new messages. Use `/pin` or `/start` to create
+the dashboard, including after deletion. Use `/status`, `/check` and `/pay`
+for on-demand replies.
 
 ## GitOps synchronization
 
@@ -21,10 +28,6 @@ Review changes in that checkout before deploying.
 uv run outpost watchdog sync-k8s --dry-run
 uv run outpost watchdog sync-k8s
 ```
-
-Legacy GitHub Actions Telegram delivery in `.github/workflows/accounts.yml` is gated behind
-repository variable `OUTPOST_GHA_TELEGRAM == 'true'` so the `k8s-prod` bot does not duplicate alerts
-while the `balance-state` branch keeps archiving hourly encrypted readings.
 
 ## Mac client
 

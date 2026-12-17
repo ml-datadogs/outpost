@@ -31,17 +31,11 @@ For an independent first local check, run
 `uv run outpost accounts check --initialize --state-file state/pilot-private/accounts.enc.yaml`.
 Use the same path with `accounts report --state-file` to inspect that local history.
 
-## Telegram balance alerts
+## Telegram delivery
 
-In `sops edit state/billing-tokens.enc.yaml`, set `TELEGRAM_BOT_TOKEN` to the
-BotFather token and `TELEGRAM_CHAT_ID` to the destination chat ID. Start a private
-chat with the bot, or add it to the destination group with permission to post.
-Commit and push the encrypted file. The [watchdog](watchdog.md) normally delivers Telegram alerts.
-Enable the separate **fleet-balances** sender only with the repository variable
-`OUTPOST_GHA_TELEGRAM=true`. Enabling it can deliver previously queued events
-and duplicate notifications from the watchdog. A manual run of `accounts.yml`
-uses the same gate.
+The hourly workflow only archives encrypted readings and events. It ignores
+`OUTPOST_GHA_TELEGRAM`, including on manual workflow runs. The
+[watchdog dashboard](watchdog.md) shows current balances without sending alerts.
 
-A failed send leaves that event pending for the next run. If Telegram accepts a
-message and the receipt is lost before it can be persisted, a retry can deliver
-the message again.
+The explicit CLI command `outpost accounts notify` can still send all pending
+events from the specified encrypted state file, including historical events.

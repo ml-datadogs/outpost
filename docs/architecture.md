@@ -28,7 +28,7 @@ with a separate workflow for fallback feeds. See [delivery](operations/subscript
 | Process | Responsibility |
 | --- | --- |
 | Operator CLI and [Mac agent](../agent/probe.py) | Run on demand. Both use the same node checks. The agent also checks registry canaries and can commit updates with `--push`. |
-| [Hourly workflow](../.github/workflows/accounts.yml) | Runs [billing](../outpost/billing/), archives encrypted history and optionally delivers queued Telegram events. |
+| [Hourly workflow](../.github/workflows/accounts.yml) | Runs [billing](../outpost/billing/) and archives encrypted history. |
 | [Watchdog](../outpost/watchdog_daemon.py) | Runs persistently in Kubernetes, checks services every five minutes and polls billing every fifteen minutes. Maintains its own state and Telegram dashboard. |
 | [OutpostBar](../macos/OutpostBar/) | Calls `python -m outpost.menubar --json`, merges remote state and local Surge checks, and can fall back to local polling. |
 

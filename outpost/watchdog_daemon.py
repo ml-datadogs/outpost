@@ -189,7 +189,10 @@ class TelegramBotClient:
     ) -> bool:
         tg = state.setdefault("telegram", {})
         pinned_id = tg.get("pinned_message_id")
-        if not force_new and pinned_id is not None:
+        # Background checks may edit an existing dashboard. Only /pin and /start create one.
+        if not force_new:
+            if pinned_id is None:
+                return False
             if tg.get("last_dashboard_html") == html_text:
                 return False
             outcome = self.edit_message(int(pinned_id), html_text, reply_markup=reply_markup)
@@ -197,6 +200,8 @@ class TelegramBotClient:
                 tg["last_dashboard_html"] = html_text
                 return outcome == "edited"
             tg["pinned_message_id"] = None
+            tg["last_dashboard_html"] = None
+            return True
 
         msg_id = self.send_message(html_text, reply_markup=reply_markup, disable_notification=True)
         self.pin_message(msg_id, disable_notification=True)
@@ -229,34 +234,19 @@ class WatchdogController:
             accounts = core.evaluate_all_accounts(self.config, self.state, ts)
             return core.build_public_status(self.config, self.state, accounts, ts)
 
-    def _deliver_alerts_and_sync(
-        self,
-        events: List[Dict[str, Any]],
-        public_status: Dict[str, Any],
-        *,
-        sync_dashboard: bool = True,
-        force_new_pin: bool = False,
-    ) -> None:
+    def _sync_dashboard(self, public_status: Dict[str, Any], *, force_new_pin: bool = False) -> None:
         if self.bot is None:
             return
-        with self._tg_lock:
-            for event in events:
-                try:
-                    text, kb = core.render_alert_html(event)
-                    self.bot.send_message(text, reply_markup=kb, disable_notification=False)
-                except BotApiError as exc:
-                    log("error", "Failed to send Telegram alert", detail=exc.description)
-            if sync_dashboard:
-                dash_html, dash_kb = core.render_dashboard_html(public_status)
-                try:
-                    with self.lock:
-                        changed = self.bot.sync_pinned_dashboard(
-                            self.state, dash_html, dash_kb, force_new=force_new_pin
-                        )
-                        if changed or force_new_pin:
-                            core.save_state(self.state_path, self.state)
-                except BotApiError as exc:
-                    log("error", "Failed to sync pinned dashboard", detail=exc.description)
+        dash_html, dash_kb = core.render_dashboard_html(public_status)
+        try:
+            with self._tg_lock, self.lock:
+                changed = self.bot.sync_pinned_dashboard(
+                    self.state, dash_html, dash_kb, force_new=force_new_pin
+                )
+                if changed:
+                    core.save_state(self.state_path, self.state)
+        except BotApiError as exc:
+            log("error", "Failed to sync pinned dashboard", detail=exc.description)
 
     def tick(
         self,
@@ -302,12 +292,11 @@ class WatchdogController:
                     self.state["last_billing_at"] = bill_snapshot["last_billing_at"]
 
                 accounts = core.evaluate_all_accounts(self.config, self.state, ts)
-                events = core.reconcile_alerts(self.config, self.state, accounts, ts)
                 public_status = core.build_public_status(self.config, self.state, accounts, ts)
                 core.save_state(self.state_path, self.state)
 
-            if run_probes or run_billing or events:
-                self._deliver_alerts_and_sync(events, public_status, sync_dashboard=True)
+            if run_probes or run_billing:
+                self._sync_dashboard(public_status)
             return public_status
 
     def refresh(
@@ -343,14 +332,12 @@ class WatchdogController:
             }
             core.apply_mac_report(self.state, payload, ts)
             accounts = core.evaluate_all_accounts(self.config, self.state, ts)
-            events = core.reconcile_alerts(self.config, self.state, accounts, ts)
             public_status = core.build_public_status(self.config, self.state, accounts, ts)
             new_eff = {s["id"]: s["status"] for s in public_status["services"]}
             core.save_state(self.state_path, self.state)
 
-        changed = bool(events) or (prev_eff != new_eff)
-        if changed:
-            self._deliver_alerts_and_sync(events, public_status, sync_dashboard=True)
+        if prev_eff != new_eff:
+            self._sync_dashboard(public_status)
         return public_status
 
     def snooze_provider(self, provider: str, hours: int = 24, now_ts: Optional[float] = None) -> bool:
@@ -382,7 +369,7 @@ class WatchdogController:
                 self.bot.answer_callback(cb_id, "🔄 Запускаю проверку…")
                 status, ran = self.refresh(force_probes=True, force_billing=True)
                 if not ran:
-                    self._deliver_alerts_and_sync([], status, sync_dashboard=True)
+                    self._sync_dashboard(status)
             elif data == "pay_cards":
                 self.bot.answer_callback(cb_id, "")
                 pay_html, pay_kb = core.render_pay_cards_html(self.get_status())
@@ -416,7 +403,7 @@ class WatchdogController:
             cmd = text.split()[0].split("@")[0].lower() if text else ""
             if cmd in ("/start", "/pin"):
                 status = self.get_status()
-                self._deliver_alerts_and_sync([], status, sync_dashboard=True, force_new_pin=True)
+                self._sync_dashboard(status, force_new_pin=True)
             elif cmd == "/status":
                 status = self.get_status()
                 dash_html, dash_kb = core.render_dashboard_html(status)
