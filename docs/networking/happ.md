@@ -21,11 +21,13 @@ the same token check and Happ response as the Worker. Cloudflare DNS resolves
 the hostname to the cluster's existing load balancer.
 
 The [Node server](../../worker/server.mjs) reads files from
-`OUTPOST_SECRET_DIR` (default `/run/outpost`) on startup. It requires a
+`OUTPOST_SECRET_DIR` (default `/run/outpost`) on startup. The legacy feed requires a
 64-character lowercase hex `token` and a nonempty `happ` file. The optional
 `happ-tv` file enables the Android TV endpoint. See the
 [subscription guide](../operations/subscriptions.md) for image releases.
 Deployment configuration lives in the separate GitOps checkout.
+For grouped Happ JSON and Stash, see [country subscriptions](../operations/country-pools.md).
+These can run separately or alongside the legacy feeds.
 
 Set `HAPP_PROVIDER_ID` in the Kubernetes Deployment to send Happ's optional
 `providerid` response header. Add `outpost.dirtyinfra.xyz` to the corresponding

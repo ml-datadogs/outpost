@@ -28,6 +28,13 @@ dist-subs/
 *.surge.conf
 *.happ.txt
 *.happ-tv.txt
+outpost.happ-*.json
+outpost.stash-*.yaml
+pool-tokens.json
+*.happ-json.url
+*.stash.url
+pool-plan.yaml
+stash-extras.yaml
 
 # Node / worker
 node_modules/

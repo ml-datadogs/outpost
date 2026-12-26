@@ -1,15 +1,37 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
-import worker from "./src/index.js";
+import worker, { poolTokens } from "./src/index.js";
 
 const secretDirectory = process.env.OUTPOST_SECRET_DIR ?? "/run/outpost";
-const token = readFileSync(`${secretDirectory}/token`, "utf8").trim();
-const feed = readFileSync(`${secretDirectory}/happ`, "utf8").trim();
-const tvFeedPath = `${secretDirectory}/happ-tv`;
-const tvFeed = existsSync(tvFeedPath) ? readFileSync(tvFeedPath, "utf8").trim() : "";
-if (!/^[a-f0-9]{64}$/.test(token) || !feed) {
+const poolDirectory = process.env.OUTPOST_POOL_DIR ?? secretDirectory;
+function secret(name, directory = secretDirectory) {
+  const path = `${directory}/${name}`;
+  return existsSync(path) ? readFileSync(path, "utf8").trim() : undefined;
+}
+
+const token = secret("token");
+const feed = secret("happ");
+const rawTokens = secret("pool-tokens.json", poolDirectory);
+const tokens = poolTokens(rawTokens, token);
+if (!tokens) throw new Error("Invalid or conflicting pool tokens");
+// GitOps can roll a pod before the SOPS operator has refreshed the mounted Secret.
+// Wait for the matching revision before accepting traffic on the new pod.
+const revision = process.env.OUTPOST_POOL_REVISION;
+if (revision && (secret("pool-revision", poolDirectory) !== revision || !tokens.size)) {
+  throw new Error("Subscription revision is not ready");
+}
+if ((token !== undefined || feed !== undefined || !tokens.size) && (!/^[a-f0-9]{64}$/.test(token) || !feed)) {
   throw new Error("A 64-character hex token and a nonempty Happ feed are required");
+}
+const feeds = new Map([["happ", feed], ["happ-tv", secret("happ-tv")]]);
+for (const profile of new Set(tokens.values())) {
+  for (const kind of ["happ-json", "stash"]) {
+    const key = `${kind}-${profile}`;
+    const body = secret(key, poolDirectory);
+    if (revision && !body) throw new Error("Incomplete subscription revision");
+    feeds.set(key, body);
+  }
 }
 
 const env = {
@@ -19,11 +41,11 @@ const env = {
   HAPP_TV_PACKAGES: process.env.HAPP_TV_PACKAGES,
   HAPP_TV_ROUTING_PROFILE: process.env.HAPP_TV_ROUTING_PROFILE,
   SUB_TOKEN: token,
+  POOL_TOKENS: rawTokens,
+  OUTPOST_SUB_ORIGIN: process.env.OUTPOST_SUB_ORIGIN,
   SUBS: {
     async get(kind) {
-      if (kind === "happ") return feed;
-      if (kind === "happ-tv") return tvFeed || null;
-      return null;
+      return feeds.get(kind) || null;
     },
   },
 };
@@ -31,7 +53,7 @@ const env = {
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(`http://outpost.local${request.url}`);
-    if (!/^\/[^/]+\/happ(?:-tv)?$/.test(url.pathname)) {
+    if (!/^\/[^/]+\/(?:happ(?:-tv|-json)?|stash)$/.test(url.pathname)) {
       response.writeHead(404).end();
       return;
     }
@@ -47,7 +69,7 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(Number(process.env.PORT ?? 8080), "0.0.0.0", () => {
+server.listen(Number(process.env.PORT ?? 8080), process.env.OUTPOST_BIND_ADDRESS ?? "0.0.0.0", () => {
   console.log(`Outpost Happ server listening on port ${server.address().port}`);
 });
 

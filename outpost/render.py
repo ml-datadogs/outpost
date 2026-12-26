@@ -1,7 +1,7 @@
-"""Render the inventory into Surge and Happ subscriptions.
+"""Render the original Surge and Happ subscriptions. See pools for grouped feeds.
 
 One source of truth (the inventory) -> two client-specific renderings:
-  * Surge: native proxy lines, Hysteria2 + Trojan only (Surge can't read Reality).
+  * Surge: native proxy lines, Hysteria2 + Trojan only.
   * Happ:  base64 of share links, Hysteria2 + Trojan + VLESS/Reality.
 
 Happ 4.11+ / Xray-core (2026-06+) reject allowInsecure/insecure/vcn.
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from typing import List, Optional
+from typing import Iterator, List, Optional
 from urllib.parse import quote, unquote, urlsplit
 
 from .config import Settings
@@ -56,9 +56,13 @@ def _link_query(**params: str) -> str:
     return "&".join(f"{key}={quote(value, safe='')}" for key, value in params.items() if value != "")
 
 
+def _uri_host(host: str) -> str:
+    return f"[{host}]" if ":" in host else host
+
+
 def _link_host(node: Node) -> str:
     """Use TLS domain as host when we have a real cert (Happ validates hostname + SNI)."""
-    return node.tls_domain or node.ip or ""
+    return _uri_host(node.tls_domain or node.ip or "")
 
 
 # --------------------------------------------------------------------------- Surge
@@ -172,7 +176,8 @@ def _link_reality(node: Node, reality_dest: str = DEFAULT_REALITY_DEST, port: Op
         spx="/",
     )
     label = node.name + "-reality" + (f"-{listen_port}" if listen_port != node.ports.vless_reality else "")
-    return f"vless://{s.reality_uuid}@{node.ip}:{listen_port}?{query}#{_happ_fragment(node, label)}"
+    host = _uri_host(node.ip or "")
+    return f"vless://{s.reality_uuid}@{host}:{listen_port}?{query}#{_happ_fragment(node, label)}"
 
 
 def profile_key(link: str, ip: str, country: str) -> str:
@@ -208,17 +213,25 @@ def happ_profiles(node: Node, reality_dest: str = DEFAULT_REALITY_DEST) -> dict[
     return profiles
 
 
-def render_happ_links(inv: Inventory, reality_dest: str = DEFAULT_REALITY_DEST) -> List[str]:
-    links = []
+def eligible_profiles(
+    inv: Inventory, reality_dest: str = DEFAULT_REALITY_DEST, *, include_pilot: bool = False, tv: bool = False
+) -> Iterator[tuple[Node, str, str]]:
+    """Keep the per-link pilot gate shared by flat and grouped subscriptions."""
     for node in _renderable(inv):
-        for link in happ_profiles(node, reality_dest).values():
+        profiles = list(happ_profiles(node, reality_dest).items())
+        if tv:
+            profiles.sort(key=lambda pair: not pair[0].startswith("reality-"))
+        for name, link in profiles:
             key = profile_key(link, node.ip or "", node.country)
-            if "happ-pilot" not in node.tags or key in node.happ_approved:
-                links.append(link)
-    return links
+            if include_pilot or "happ-pilot" not in node.tags or key in node.happ_approved:
+                yield node, name, link
 
 
-def _happ_socks_link(proxy_url: str) -> str:
+def render_happ_links(inv: Inventory, reality_dest: str = DEFAULT_REALITY_DEST) -> List[str]:
+    return [link for _, _, link in eligible_profiles(inv, reality_dest)]
+
+
+def socks_credentials(proxy_url: str) -> tuple[str, int, str, str]:
     message = "OUTPOST_HAPP_SOCKS_URL must be socks5://user:password@host:port"
     try:
         proxy = urlsplit(proxy_url)
@@ -237,8 +250,13 @@ def _happ_socks_link(proxy_url: str) -> str:
         or any(character.isspace() for character in proxy_url)
     ):
         raise ValueError(message)
-    host = f"[{proxy.hostname}]" if ":" in proxy.hostname else proxy.hostname
-    credentials = f"{unquote(proxy.username)}:{unquote(proxy.password)}"
+    return proxy.hostname, port, unquote(proxy.username), unquote(proxy.password)
+
+
+def _happ_socks_link(proxy_url: str) -> str:
+    hostname, port, user, password = socks_credentials(proxy_url)
+    host = _uri_host(hostname)
+    credentials = f"{user}:{password}"
     auth = base64.b64encode(credentials.encode("utf-8")).decode("ascii")
     label = quote("🇳🇱 Netherlands · IPRoyal", safe="")
     return f"socks://{auth}@{host}:{port}#{label}"
@@ -274,18 +292,7 @@ def render_happ_tv_links(
     include_pilot: bool = False,
 ) -> List[str]:
     """Happ TV share links: VLESS/Reality profiles first, optionally including pilot profiles."""
-    links = []
-    for node in _renderable(inv):
-        profs = happ_profiles(node, reality_dest)
-        ordered = [
-            *(v for k, v in profs.items() if k.startswith("reality-")),
-            *(v for k, v in profs.items() if not k.startswith("reality-")),
-        ]
-        for link in ordered:
-            key = profile_key(link, node.ip or "", node.country)
-            if include_pilot or "happ-pilot" not in node.tags or key in node.happ_approved:
-                links.append(link)
-    return links
+    return [link for _, _, link in eligible_profiles(inv, reality_dest, include_pilot=include_pilot, tv=True)]
 
 
 def render_happ_tv(

@@ -14,8 +14,9 @@ in [pyproject.toml](../pyproject.toml). The Node tests use built-in modules.
 | `make format` | Reformat Python files with Ruff |
 
 Run `uv run --frozen pytest tests/test_watchdog.py` for a focused check.
-Two optional pilot loopback tests use `OUTPOST_XRAY` or `xray` on PATH
-and skip when neither is available. The [CI workflow](../.github/workflows/ci.yml)
+The pilot and grouped subscription tests use `OUTPOST_XRAY` or `xray` on PATH
+and skip four optional integrations when neither is available. The grouped
+loopback test also uses curl and OpenSSL. The [CI workflow](../.github/workflows/ci.yml)
 checks Python, Node and Swift on pushes to main and on pull requests.
 Local Git hooks are optional. Inspect [.pre-commit-config.yaml](../.pre-commit-config.yaml)
 before running `uv run pre-commit install`.

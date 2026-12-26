@@ -23,13 +23,16 @@ const routing = {
   DomainStrategy: "IPIfNonMatch",
 };
 
-async function start(t, body = feed, tvBody = undefined) {
+async function start(t, body = feed, tvBody = undefined, files = {}, origin = "", settings = {}) {
   const directory = await mkdtemp(join(tmpdir(), "outpost-server-"));
   t.after(() => rm(directory, { recursive: true }));
-  const writes = [
+  const writes = body === null ? [] : [
     writeFile(join(directory, "token"), token),
     writeFile(join(directory, "happ"), body),
   ];
+  for (const [name, contents] of Object.entries(files)) {
+    writes.push(writeFile(join(directory, name), contents));
+  }
   if (tvBody !== undefined) {
     writes.push(writeFile(join(directory, "happ-tv"), tvBody));
   }
@@ -38,10 +41,15 @@ async function start(t, body = feed, tvBody = undefined) {
     env: {
       ...process.env,
       OUTPOST_SECRET_DIR: directory,
+      OUTPOST_BIND_ADDRESS: "127.0.0.1",
+      OUTPOST_POOL_DIR: directory,
+      OUTPOST_POOL_REVISION: "",
       PORT: "0",
       HAPP_PROVIDER_ID: providerId,
       HAPP_COLOR_PROFILE: JSON.stringify(profile, null, 2),
       HAPP_ROUTING_PROFILE: JSON.stringify(routing, null, 2),
+      OUTPOST_SUB_ORIGIN: origin,
+      ...settings,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -212,4 +220,136 @@ test("returns 404 for happ-tv when feed is absent and omits invalid TV packages"
   assert.equal(invalidPkg.headers.get("per-app-proxy-mode"), null);
   assert.equal(invalidPkg.headers.get("per-app-proxy-list-set"), null);
   assert.equal(invalidPkg.headers.get("subscription-autoconnect"), "1");
+});
+
+const family = "b".repeat(64);
+const sibling = "c".repeat(64);
+const tv = "d".repeat(64);
+const personal = "e".repeat(64);
+const debug = "f".repeat(64);
+const scoped = JSON.stringify({ family: [family, sibling], tv: [tv], personal: [personal], debug: [debug] });
+const requestFor = (key, kind, method = "GET") => new Request(`https://test.invalid/${key}/${kind}`, { method });
+
+test("only scoped credentials authorize their grouped feeds and cannot select another role", async () => {
+  const reads = [];
+  const env = {
+    SUB_TOKEN: token, POOL_TOKENS: scoped, HAPP_ROUTING_PROFILE: JSON.stringify(routing),
+    HAPP_PROVIDER_ID: providerId,
+    SUBS: { async get(key) { reads.push(key); return "example"; } },
+  };
+  for (const [key, role] of [[family, "family"], [sibling, "family"], [tv, "tv"],
+                            [personal, "personal"], [debug, "debug"]]) {
+    for (const kind of ["stash", "happ-json"]) {
+      const response = await worker.fetch(requestFor(key, kind), env);
+      assert.equal(response.status, 200);
+      assert.equal(reads.pop(), `${kind}-${role}`);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(response.headers.get("routing"), null);
+      assert.equal(response.headers.get("subscription-auto-update-enable"), kind === "happ-json" ? "1" : null);
+      const isTV = kind === "happ-json" && role === "tv";
+      assert.equal(response.headers.get("app-auto-start"), isTV ? "1" : null);
+      assert.equal(response.headers.get("per-app-proxy-mode"), isTV ? "on" : null);
+    }
+    for (const kind of ["surge", "happ", "happ-tv", "fallback", "stash-personal", "happ-json-debug"]) {
+      const denied = await worker.fetch(requestFor(key, kind), env);
+      assert.equal(denied.status, 403);
+    }
+  }
+  for (const kind of ["stash", "happ-json"]) {
+    for (const key of [token, "unknown"]) {
+      assert.equal((await worker.fetch(requestFor(key, kind), env)).status, 403);
+    }
+    assert.equal((await worker.fetch(requestFor(family, kind, "POST"), env)).status, 405);
+  }
+  assert.equal(reads.length, 0);
+  env.POOL_TOKENS = JSON.stringify({family: [sibling]});
+  assert.equal((await worker.fetch(requestFor(family, "stash"), env)).status, 403);
+  assert.equal((await worker.fetch(requestFor(sibling, "stash"), env)).status, 200);
+});
+
+test("scoped credentials fail closed for bad config, duplicates, collisions and missing files", async () => {
+  for (const raw of ["{", "[]", "null", undefined, JSON.stringify({family: [family, "short"]}),
+                     JSON.stringify({family: [family,token]}), JSON.stringify({family: family}),
+                     JSON.stringify({family: [family], personal: [family]}), JSON.stringify({admin: [family]})]) {
+    const response = await worker.fetch(requestFor(family, "stash"), {SUB_TOKEN: token, POOL_TOKENS: raw});
+    assert.equal(response.status, 403);
+  }
+  for (const body of [null, "", "   "]) {
+    const response = await worker.fetch(requestFor(family, "stash"), {
+      SUB_TOKEN: token, POOL_TOKENS: scoped, SUBS: {async get() {return body;}},
+    });
+    assert.equal(response.status,404);
+  }
+});
+
+test("Stash subscription refresh URL uses only a configured HTTPS origin", async () => {
+  const env = {POOL_TOKENS: scoped, SUBS: {async get() { return "fixture"; }}};
+  const get = origin => worker.fetch(requestFor(family, "stash"), {...env, OUTPOST_SUB_ORIGIN: origin});
+  assert.equal(await (await get(undefined)).text(), "fixture");
+  for (const origin of ["http://subs.invalid", "https://subs.invalid/path", "not-a-url", "https://user@subs.invalid"]) {
+    const response = await get(origin);
+    assert.equal(response.status, 503);
+    assert.equal(await response.text(), "");
+  }
+});
+
+test("private Node server serves only mounted files, including standalone grouped deployments", async t => {
+  const files = {"pool-tokens.json": scoped, "happ-json-family": "[]", "stash-family": "fixture",
+                 "stash-personal": "private"};
+  const { child, exited, logs } = await start(t, null, undefined, files, "https://subs.invalid");
+  const port = await Promise.race([
+    once(child.stdout, "data").then(([line]) => Number(line.toString().trim().split(" ").at(-1))),
+    exited.then(() => assert.fail(logs.join(""))),
+  ]);
+  const get = (kind, method="GET") => fetch(`http://127.0.0.1:${port}/${family}/${kind}`,{method});
+  const stash = await get("stash");
+  assert.match(stash.headers.get("content-type"), /^application\/yaml/);
+  assert.ok((await stash.text()) === `#SUBSCRIBED https://subs.invalid/${family}/stash\nfixture`);
+  const happ = await get("happ-json");
+  assert.match(happ.headers.get("content-type"), /^application\/json/);
+  assert.equal(happ.headers.get("routing"), null);
+  assert.equal(happ.headers.get("providerid"), providerId);
+  assert.equal(await happ.text(), "[]");
+  assert.equal(await (await get("stash","HEAD")).text(), "");
+  assert.equal((await get("happ")).status,403);
+  assert.equal((await get("stash-personal")).status,404);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/${tv}/happ-json`)).status,404);
+  child.kill();
+  await exited;
+  assert.ok(!logs.join("").includes(family));
+  assert.ok(!logs.join("").includes("fixture"));
+});
+
+test("only serves a complete matching revision alongside the legacy mounts", async (t) => {
+  const pools = await mkdtemp(join(tmpdir(), "outpost-roles-"));
+  t.after(() => rm(pools, { recursive: true }));
+  const settings = { OUTPOST_POOL_DIR: pools, OUTPOST_POOL_REVISION: "v2" };
+  const launch = () => start(t, feed, tvFeed, {}, "", settings);
+  const write = (key, value) => writeFile(join(pools, key), value);
+  await write("pool-tokens.json", JSON.stringify({ family: [family] }));
+  await write("pool-revision", "v1");
+  const stale = await launch();
+  assert.equal((await stale.exited)[0], 1);
+  assert.match(stale.logs.join(""), /revision is not ready/);
+  await write("pool-revision", "v2");
+  await write("happ-json-family", "[]");
+  const incomplete = await launch();
+  assert.equal((await incomplete.exited)[0], 1);
+  assert.match(incomplete.logs.join(""), /Incomplete/);
+  await write("stash-family", "fixture");
+  const { child, exited, logs } = await launch();
+  const port = await Promise.race([
+    once(child.stdout, "data").then(([line]) => Number(line.toString().trim().split(" ").at(-1))),
+    exited.then(() => assert.fail(logs.join(""))),
+  ]);
+  const get = (key, kind) => fetch(`http://127.0.0.1:${port}/${key}/${kind}`);
+  assert.equal(await (await get(family, "stash")).text(), "fixture");
+  assert.equal(await (await get(token, "happ-tv")).text(), tvFeed);
+  assert.equal((await get(family, "happ")).status, 403);
+  assert.equal((await get(token, "happ-json")).status, 403);
+  child.kill();
+  await exited;
+  for (const lines of [stale.logs, incomplete.logs, logs]) {
+    assert.ok(!lines.join("").includes(family));
+  }
 });

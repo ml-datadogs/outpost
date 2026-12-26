@@ -1,5 +1,9 @@
 # Subscription delivery
 
+For **one choice per country** on a phone or one automatic choice on TV,
+see [Happ JSON and Stash](country-pools.md). These feeds have separate device
+tokens and require manual publication. Existing subscriptions keep their URLs.
+
 ## Kubernetes and Android TV
 
 Run `uv run outpost render --happ --happ-tv --out dist-subs` to create

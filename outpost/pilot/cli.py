@@ -6,9 +6,10 @@ import json
 import math
 import os
 import sqlite3
+import subprocess
 import time
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from ipaddress import ip_address
@@ -119,9 +120,44 @@ def run(node: Optional[str] = None, profile: Optional[str] = None, interface: st
 
 
 @app.command()
-def trial(out: Path = typer.Option(...), node: Optional[str] = None):
-    """Write candidate share links for local import into Happ before qualification."""
-    write_atomic(out, "\n".join(p.link for p in selected(node, None)) + "\n")
+def trial(
+    out: Path = typer.Option(...),
+    node: Optional[str] = None,
+    happ_json: bool = typer.Option(False, "--happ-json", help="Probe pilot nodes and group working routes."),
+    interface: str = typer.Option("en0", help="Physical network for --happ-json tests."),
+):
+    """Write private Happ trial links or a tested JSON snapshot without updating approvals."""
+    if not happ_json:
+        write_atomic(out, "\n".join(p.link for p in selected(node, None)) + "\n")
+        return
+
+    from ..happ_json import render_happ_trial
+    from ..pools import pilot_candidates
+
+    if os.getenv("OUTPOST_PILOT_TARGETS"):
+        raise typer.BadParameter("Run the grouped trial on the operator machine with inventory.")
+    candidates = [r for r in pilot_candidates(store.load_inventory()) if node is None or r.node_id == node]
+    if not candidates:
+        raise typer.BadParameter("No matching active pilot routes.")
+    try:
+        check_origin(interface)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        raise typer.BadParameter("Cannot verify the physical RU network for this trial.") from None
+
+    verified = []
+    aliases = {}
+    for route in candidates:
+        alias = aliases.setdefault(route.node_id, f"p{len(aliases) + 1}")
+        try:
+            result = measure(route.link, route.address, route.country, interface)
+        except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError):
+            continue
+        if result.ok:
+            verified.append(replace(route, node_id=alias, latency=result.handshake_ms))
+    if not verified:
+        raise typer.BadParameter("No pilot route passed. Check Xray and connectivity. Output unchanged.")
+    write_atomic(out, render_happ_trial(verified))
+    typer.echo(f"Private trial: {len(verified)}/{len(candidates)} routes passed. No approvals changed.")
 
 
 @app.command()

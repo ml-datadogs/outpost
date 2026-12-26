@@ -18,8 +18,10 @@ from .desktop.cli import menubar_app
 from .files import write_atomic
 from .models import Inventory
 from .pilot.cli import app as pilot_app
+from .pools import PoolConfig, Profile
 from .providers import MANUAL_PROVIDERS, ProviderError, get_provider
 from .proxies import app as proxies_app
+from .subscriptions import app as subscriptions_app
 from .watchdog.cli import watchdog_app
 
 app = typer.Typer(
@@ -30,6 +32,7 @@ app = typer.Typer(
 app.add_typer(pilot_app, name="pilot")
 app.add_typer(accounts_app, name="accounts")
 app.add_typer(proxies_app, name="proxies")
+app.add_typer(subscriptions_app, name="subscriptions")
 app.add_typer(watchdog_app, name="watchdog")
 app.add_typer(menubar_app, name="menubar")
 console = Console()
@@ -218,23 +221,63 @@ def render(
     happ_tv: bool = typer.Option(
         False, "--happ-tv", help="Render TV-only Happ subscription without residential SOCKS5"
     ),
+    happ_json: bool = typer.Option(False, "--happ-json", help="Grouped Happ Xray configurations"),
+    stash: bool = typer.Option(False, "--stash", help="Grouped Stash YAML"),
+    profile: Optional[Profile] = typer.Option(
+        None, "--profile", help="Grouped feed audience (default family)"
+    ),
+    pools: Optional[Path] = typer.Option(None, "--pools", help="Country limits, allowlists and routing YAML"),
+    stash_extras: Optional[Path] = typer.Option(
+        None, "--stash-extras", help="Private Snell/TrustTunnel YAML"
+    ),
     include_pilot: bool = typer.Option(
         False, "--include-pilot", help="Include active happ-pilot VPS profiles in --happ-tv"
     ),
     out: Optional[Path] = typer.Option(None, "--out", help="directory to write subscription files"),
 ):
-    """Render Surge and/or Happ subscriptions from the inventory."""
+    """Render subscriptions. With no format flags, keep the original Surge and Happ outputs."""
     from .render import render_happ, render_happ_tv, render_surge
 
-    if not surge and not happ and not happ_tv:
+    grouped = happ_json or stash
+    if grouped and out is None:
+        raise typer.BadParameter("Use --out for grouped subscriptions.")
+    if (profile or pools) and not grouped:
+        raise typer.BadParameter("--profile and --pools require --happ-json or --stash.")
+    if stash_extras and not stash:
+        raise typer.BadParameter("--stash-extras requires --stash.")
+    if grouped and include_pilot:
+        raise typer.BadParameter("Grouped subscriptions never bypass pilot approval.")
+    if not surge and not happ and not happ_tv and not grouped:
         surge = happ = True
-    control_path = os.getenv("OUTPOST_HAPP_CONTROL_FILE")
+    control_path = os.getenv("OUTPOST_HAPP_CONTROL_FILE") if happ or happ_tv else None
     if ((happ and (settings.happ_socks_url or control_path)) or (happ_tv and control_path)) and out is None:
         raise typer.BadParameter("Use --out when private Happ entries are configured.")
 
     inv = _load_inv()
     control_link = Path(control_path).read_text().strip() if control_path else None
     outputs = {}
+    if grouped:
+        from .happ_json import render_happ_json
+        from .stash import render_stash
+
+        audience = profile or Profile.FAMILY
+        personal = settings.happ_socks_url if audience == Profile.PERSONAL else None
+        if audience == Profile.PERSONAL and not personal:
+            console.print(
+                "[yellow]No OUTPOST_HAPP_SOCKS_URL. Personal AI and billing domains are blocked.[/yellow]"
+            )
+        try:
+            config = PoolConfig.load(pools)
+            if happ_json:
+                outputs[f"outpost.happ-{audience.value}.json"] = render_happ_json(
+                    inv, profile=audience, config=config, socks_url=personal
+                )
+            if stash:
+                outputs[f"outpost.stash-{audience.value}.yaml"] = render_stash(
+                    inv, profile=audience, config=config, socks_url=personal, extras=stash_extras
+                )
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from None
     if surge:
         outputs["outpost.surge.conf"] = render_surge(inv)
     if happ:
@@ -257,7 +300,7 @@ def render(
             raise typer.BadParameter(str(exc)) from None
 
     if out:
-        out.mkdir(parents=True, exist_ok=True)
+        out.mkdir(mode=0o700, parents=True, exist_ok=True)
         for fname, content in outputs.items():
             if (
                 fname in ("outpost.happ.txt", "outpost.happ-tv.txt")

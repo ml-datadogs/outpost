@@ -5,7 +5,7 @@
 ```text
 Operator CLI ── provider APIs and SSH ── VPS
      │
-     ├── encrypted inventory ── render ── Surge / Happ / Happ TV
+     ├── encrypted inventory ── render ── Surge / Happ / Happ TV / Happ JSON / Stash
      │                            ├── GitHub Actions ── KV ── Worker
      │                            └── operator ── GitOps Secret ── Node server
      └── watchdog sync-k8s ── GitOps checkout ── watchdog ── Telegram
@@ -17,10 +17,16 @@ clients manage machines. [Server code](../outpost/server/) uses the shell
 scripts and templates in [server/](../server/). [Pilot](../outpost/pilot/)
 stores samples locally and controls which profiles qualify for publication.
 The [renderer](../outpost/render.py) reads inventory and optional private inputs.
+Grouped feeds reuse its per-link pilot approvals. [Country selection](../outpost/pools.py)
+supplies both [Happ JSON](../outpost/happ_json.py) and [Stash](../outpost/stash.py).
+The pilot probe and Happ JSON share the [Xray client builder](../outpost/client.py).
 
 The Worker and the Node server share [response handling](../worker/src/index.js).
 The Worker reads KV. The Node process reads mounted files at startup and
-only serves Happ and Happ TV. Scheduled publication covers Surge and Happ,
+serves Happ and Happ TV. Both servers also support [grouped subscriptions](operations/country-pools.md)
+with separate device tokens. The [GitOps commands](../outpost/subscriptions.py)
+prepare an encrypted release and export device URLs to a private directory.
+Scheduled publication covers Surge and Happ,
 with a separate workflow for fallback feeds. See [delivery](operations/subscriptions.md).
 
 ## Monitoring and billing
