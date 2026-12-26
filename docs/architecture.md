@@ -29,8 +29,8 @@ serves Happ and Happ TV. Both servers also support [grouped subscriptions](opera
 with separate device tokens. The [GitOps commands](../outpost/subscriptions.py)
 prepare an encrypted release, export device URLs to a private directory and
 verify the deployed feeds and access rules over HTTPS.
-Scheduled publication covers Surge and Happ,
-with a separate workflow for fallback feeds. See [delivery](operations/subscriptions.md).
+Scheduled publication covers Surge and Happ. Public fallback lists are excluded
+from GitHub Actions and the grouped subscriptions. See [delivery](operations/subscriptions.md).
 
 ## Monitoring and billing
 

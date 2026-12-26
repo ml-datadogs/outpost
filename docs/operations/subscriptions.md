@@ -33,8 +33,6 @@ URLs (replace host + token):
 
 - Surge: `https://outpost-subs.<you>.workers.dev/<SUB_TOKEN>/surge`
 - Happ:  `https://outpost-subs.<you>.workers.dev/<SUB_TOKEN>/happ`
-- Emergency public configs (tier 3, [fallbacks](../networking/fallbacks.md)):
-  `…/<SUB_TOKEN>/fallback` and `…/<SUB_TOKEN>/fallback-white`
 
 With `CF_OK=true` and Cloudflare credentials configured, CI publishes the
 rendered bodies into KV (`surge` / `happ` keys) after each render.
@@ -59,9 +57,12 @@ when there are no eligible nodes.
 
 [Subscription publishing](../../.github/workflows/monitor.yml) reads the committed
 inventory every 15 minutes, on relevant pushes and on manual runs. It skips
-uploading empty Happ feeds. [Fallback sync](../../.github/workflows/fallback.yml)
-fetches and validates public bundles every six hours. Both workflows require
-the repository variable `CF_OK=true` to write to Cloudflare KV.
+uploading empty Happ feeds. Writing to Cloudflare KV requires the repository
+variable `CF_OK=true`.
+
+The `fallback-sync` workflow has been retired. GitHub Actions no longer fetches
+or publishes [third-party fallback lists](../networking/fallbacks.md), even
+when `CF_OK=true`. The Kubernetes service only serves the managed feeds.
 
 Configure `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `KV_NAMESPACE_ID`
 as repository secrets for publishing. Inventory rendering also requires

@@ -33,8 +33,8 @@ accounts). DigitalOcean is avoided (range-blocked). See `state/registry.yaml`.
 
 **Manual (adopt-tier) providers:** IPhoster, MivoCloud, ProfitServer, and FreakHosting are registered for
 hand-ordered boxes brought in via `outpost adopt`; rotation never auto-provisions
-or API-destroys them. Public tested configs (igareck/vpn-configs-for-russia) are
-the emergency tier below that — see [fallbacks.md](../networking/fallbacks.md).
+or API-destroys them. [Public fallback lists](../networking/fallbacks.md) are
+available only through a manual import and stay outside the managed fleet.
 
 ### Parked providers
 
