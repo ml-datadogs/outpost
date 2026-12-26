@@ -16,8 +16,17 @@ in [pyproject.toml](../pyproject.toml). The Node tests use built-in modules.
 Run `uv run --frozen pytest tests/test_watchdog.py` for a focused check.
 The pilot and grouped subscription tests use `OUTPOST_XRAY` or `xray` on PATH
 and skip four optional integrations when neither is available. The grouped
-loopback test also uses curl and OpenSSL. The [CI workflow](../.github/workflows/ci.yml)
-checks Python, Node and Swift on pushes to main and on pull requests.
+loopback test also uses curl and OpenSSL.
+
+The [CI workflow](../.github/workflows/ci.yml) checks Python and Node on every
+push to main and pull request. The Linux validation job compares the entire
+push or the changes since the pull request branched off. GitHub allocates a
+Mac for changes to OutpostBar, the desktop installer, the menu bar and
+watchdog modules, the Python–Swift bridge fixtures or the Makefile.
+Subscription and documentation changes alone skip the Mac. A manual run
+or missing comparison history runs all checks. Keep the path list in the
+`outpostbar` step in sync with the inputs to `make check-macos`.
+
 Local Git hooks are optional. Inspect [.pre-commit-config.yaml](../.pre-commit-config.yaml)
 before running `uv run pre-commit install`.
 

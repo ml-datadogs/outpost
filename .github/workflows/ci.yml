@@ -9,8 +9,38 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.outpostbar.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for OutpostBar changes
+        id: outpostbar
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # Compare the entire push or the PR since it diverged from its base.
+          range="$BASE_SHA..$HEAD_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            range="$BASE_SHA...$HEAD_SHA"
+          fi
+
+          # Manual runs and unavailable history get a full check. Treat moves as deletion + addition.
+          changed=true
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && -n "$BASE_SHA" && -n "$HEAD_SHA" ]] &&
+             git rev-parse --verify --quiet "$BASE_SHA^{commit}" >/dev/null &&
+             git diff --quiet --no-renames "$range" -- \
+               macos/OutpostBar/ outpost/desktop/ outpost/menubar.py \
+               outpost/watchdog/ outpost/watchdog_core.py outpost/watchdog_daemon.py \
+               outpost/__init__.py tests/__init__.py tests/bridge_fixture.py tests/BridgeCheck.swift Makefile
+          then
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/setup-python
         with:
@@ -38,6 +68,8 @@ jobs:
       - run: npm --prefix worker test
 
   macos:
+    needs: validate
+    if: ${{ !cancelled() && needs.validate.outputs.macos != 'false' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
