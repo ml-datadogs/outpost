@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import re
 import secrets
@@ -247,6 +248,17 @@ def prepare(
     typer.echo(f"Prepared {len(desired.devices)} devices. No changes were pushed.")
 
 
+def _origin(k8s_dir: Path) -> str:
+    deployment = yaml.safe_load((k8s_dir / "deployment.yaml").read_text())
+    containers = deployment["spec"]["template"]["spec"]["containers"]
+    env = next(c["env"] for c in containers if c["name"] == "happ")
+    origin = next(e["value"] for e in env if e["name"] == "OUTPOST_SUB_ORIGIN")
+    url = urlsplit(origin)
+    if url.scheme != "https" or not url.hostname or origin != "https://" + url.hostname:
+        raise ValueError("Invalid origin")
+    return origin
+
+
 @app.command()
 def links(
     k8s_dir: Path = typer.Option(..., "--k8s-dir", exists=True, file_okay=False),
@@ -256,13 +268,7 @@ def links(
     try:
         data = _secret(k8s_dir / FILE, NAME)
         keys = device_keys(data)
-        deployment = yaml.safe_load((k8s_dir / "deployment.yaml").read_text())
-        containers = deployment["spec"]["template"]["spec"]["containers"]
-        env = next(c["env"] for c in containers if c["name"] == "happ")
-        origin = next(e["value"] for e in env if e["name"] == "OUTPOST_SUB_ORIGIN")
-        url = urlsplit(origin)
-        if url.scheme != "https" or not url.hostname or origin != "https://" + url.hostname:
-            raise ValueError("Invalid origin")
+        origin = _origin(k8s_dir)
         out.mkdir(mode=0o700, parents=True, exist_ok=True)
         if out.stat().st_mode & 0o077:
             raise ValueError("Private output directory required")
@@ -283,3 +289,80 @@ def links(
             "Check the encrypted device plan, server origin and private output directory."
         ) from None
     typer.echo(f"Exported private Happ and Stash URLs for {len(keys)} devices.")
+
+
+def _fetch(host: str, token: str, kind: str) -> tuple[int, dict[str, str], bytes]:
+    # Never follow redirects, forward a bearer path to a proxy or log response contents.
+    conn = http.client.HTTPSConnection(host, timeout=10)
+    try:
+        conn.request("GET", f"/{token}/{kind}", headers={"User-Agent": "Outpost-Release-Check"})
+        response = conn.getresponse()
+        return response.status, {k.lower(): v for k, v in response.getheaders()}, response.read(1024 * 1024)
+    finally:
+        conn.close()
+
+
+def _verify_release(origin: str, data: dict[str, str], legacy: dict[str, str]) -> int:
+    host = urlsplit(origin).hostname
+    old = legacy["token"].strip()
+    keys = device_keys(data)
+    plan = Plan.model_validate_json(data["pool-plan.json"])
+    if not host or not KEY.fullmatch(old) or old in keys.values():
+        raise ValueError("Invalid release")
+    grouped = ("happ-json", "stash")
+    flat = ("happ", "happ-tv")
+    for alias, token in [*keys.items(), (None, old)]:
+        role = plan.devices[alias].value if alias is not None else None
+        for kind in (*grouped, *flat):
+            status, headers, body = _fetch(host, token, kind)
+            if (kind in grouped) != (role is not None):
+                if status != 403 or body != b"forbidden\n":
+                    raise ValueError("Unexpected authorization")
+                continue
+            if role is None and not legacy.get(kind):
+                if status != 404:
+                    raise ValueError("Unexpected legacy feed")
+                continue
+            expected = data[f"{kind}-{role}"].strip() if role else legacy[kind].strip()
+            if kind == "stash":
+                expected = f"#SUBSCRIBED {origin}/{token}/stash\n" + expected
+            if (
+                status != 200
+                or body != expected.encode()
+                or "no-store" not in headers.get("cache-control", "")
+            ):
+                raise ValueError("Mismatched publication")
+            if kind == "happ-json" and (
+                "routing" in headers or headers.get("profile-update-interval") != "1"
+            ):
+                raise ValueError("Unexpected routing or refresh headers")
+    return len(keys)
+
+
+@app.command()
+def verify(
+    k8s_dir: Path = typer.Option(..., "--k8s-dir", exists=True, file_okay=False),
+    origin: str = typer.Option(..., "--origin", help="Expected HTTPS origin, without a path or token"),
+):
+    """Compare live device and legacy feeds against the encrypted release without printing private URLs."""
+    try:
+        if origin != _origin(k8s_dir):
+            raise ValueError("Unexpected server origin")
+        data = _secret(k8s_dir / FILE, NAME)
+        legacy = _secret(k8s_dir / "secret.sops.yaml", "outpost-happ")
+        count = _verify_release(origin, data, legacy)
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        RuntimeError,
+        yaml.YAMLError,
+        subprocess.SubprocessError,
+        StopIteration,
+        http.client.HTTPException,
+    ):
+        raise typer.BadParameter(
+            "Cannot verify the release. Check the HTTPS origin, SOPS files, rollout and access rules."
+        ) from None
+    typer.echo(f"Verified both formats for {count} devices, legacy feeds and access separation.")

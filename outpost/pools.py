@@ -163,7 +163,7 @@ def inventory_routes(inv: Inventory) -> list[Route]:
 
 
 def pilot_candidates(inv: Inventory) -> list[Route]:
-    """Local trial only. Publication always goes through inventory_routes."""
+    """Unapproved candidates for local trials or exact matches in a pinned legacy publication."""
     return _validated_routes(
         (node, kind, link)
         for node, kind, link in eligible_profiles(inv, include_pilot=True)

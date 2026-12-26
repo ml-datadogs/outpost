@@ -163,3 +163,51 @@ def test_prepare_and_export_are_repeatable(rollout, inventory, monkeypatch, tmp_
     saved = deploy.read_bytes()
     assert runner.invoke(app, [*root, "prepare", *args]).exit_code != 0
     assert deploy.read_bytes() == saved
+
+
+def test_verify_matches_live_content_without_disclosing_urls(rollout, inventory, monkeypatch, tmp_path):
+    legacy, plan = rollout
+    data = sub.prepare_data(inventory, legacy, plan)
+    keys = sub.device_keys(data)
+    roles = {key: plan.devices[name].value for name, key in keys.items()}
+    origin = "https://subs.invalid"
+    monkeypatch.setattr(sub, "_origin", lambda path: origin)
+    monkeypatch.setattr(sub, "_secret", lambda path, name: data if name == sub.NAME else legacy)
+    calls = []
+    headers = {"cache-control": "no-store", "profile-update-interval": "1"}
+    error = None
+
+    def fetch(host, token, kind):
+        assert host == "subs.invalid"
+        calls.append((token, kind))
+        if token == keys["alice"] and error == "network":
+            raise OSError("private: " + token)
+        if token == legacy["token"]:
+            if kind in ("happ", "happ-tv"):
+                return 200, headers, legacy[kind].encode()
+            return 403, {}, b"forbidden\n"
+        if kind in ("happ", "happ-tv"):
+            return (200, headers, legacy[kind].encode()) if error == "access" else (403, {}, b"forbidden\n")
+        role = roles[token]
+        if error == "role" and role == "family":
+            role = "personal"
+        content = data[f"{kind}-{role}"].strip()
+        if kind == "stash":
+            refresh = keys["owner"] if error == "refresh" else token
+            content = f"#SUBSCRIBED {origin}/{refresh}/stash\n" + content
+        if error == "redirect":
+            return 302, {"location": "https://other.invalid/" + token}, b""
+        return 200, headers, content.encode()
+
+    monkeypatch.setattr(sub, "_fetch", fetch)
+    runner = CliRunner()
+    args = ["subscriptions", "verify", "--k8s-dir", str(tmp_path), "--origin"]
+    assert runner.invoke(app, [*args, "https://other.invalid"]).exit_code != 0
+    assert not calls
+    for error in (None, "network", "access", "role", "refresh", "redirect"):
+        calls.clear()
+        result = runner.invoke(app, [*args, origin])
+        assert (result.exit_code == 0) == (error is None)
+        if error is None:
+            assert len(set(calls)) == 20
+        assert all(value not in result.output for value in [*roles, legacy["token"], "fixed.invalid"])

@@ -17,7 +17,9 @@ clients manage machines. [Server code](../outpost/server/) uses the shell
 scripts and templates in [server/](../server/). [Pilot](../outpost/pilot/)
 stores samples locally and controls which profiles qualify for publication.
 The [renderer](../outpost/render.py) reads inventory and optional private inputs.
-Grouped feeds reuse its per-link pilot approvals. [Country selection](../outpost/pools.py)
+Grouped feeds reuse its per-link pilot approvals. During migration, an encrypted
+GitOps plan may also pin exact active routes already in the legacy feeds.
+[Country selection](../outpost/pools.py)
 supplies both [Happ JSON](../outpost/happ_json.py) and [Stash](../outpost/stash.py).
 The pilot probe and Happ JSON share the [Xray client builder](../outpost/client.py).
 
@@ -25,7 +27,8 @@ The Worker and the Node server share [response handling](../worker/src/index.js)
 The Worker reads KV. The Node process reads mounted files at startup and
 serves Happ and Happ TV. Both servers also support [grouped subscriptions](operations/country-pools.md)
 with separate device tokens. The [GitOps commands](../outpost/subscriptions.py)
-prepare an encrypted release and export device URLs to a private directory.
+prepare an encrypted release, export device URLs to a private directory and
+verify the deployed feeds and access rules over HTTPS.
 Scheduled publication covers Surge and Happ,
 with a separate workflow for fallback feeds. See [delivery](operations/subscriptions.md).
 
